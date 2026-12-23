@@ -1,0 +1,148 @@
+# Sales Analytics API
+
+A REST API that imports sales data from CSV files into PostgreSQL and
+serves sales reports from it. Every uploaded row is validated before it
+is stored; rows that fail validation are kept with the reason instead of
+failing the whole file. A small dashboard is included for uploading
+files and viewing the reports.
+
+Built with Node.js, Express and PostgreSQL. No ORM — the SQL is written
+by hand and every query is parameterized.
+
+## How the import works
+
+1. A CSV file is uploaded to `POST /api/upload`.
+2. The header row is checked for the required columns. If any are
+   missing, the upload is rejected with the list of missing columns.
+3. Each row is validated (required fields, date format, positive
+   quantity, price and discount ranges, known order status).
+4. Valid rows are written into normalized tables — `categories`,
+   `products`, `customers`, `orders`, `order_items` — inside a single
+   transaction. Each row runs under its own savepoint, so one bad row
+   (for example a duplicate line item) rejects only itself.
+5. Rejected rows are stored in `import_errors` with the row number, the
+   raw data and the reason, and can be read back through the API.
+6. Reports read from a `sales_fact` view that joins the tables and only
+   includes `completed` orders, so cancelled and returned orders never
+   count towards revenue.
+
+## API
+
+All responses are JSON. Report endpoints accept optional `from` and
+`to` query parameters (`YYYY-MM-DD`) to limit the date range.
+
+| Method | Route | Description |
+| --- | --- | --- |
+| `GET` | `/health` | Service and database status |
+| `POST` | `/api/upload` | Upload a CSV file (multipart form-data, field name `file`, max 5 MB) |
+| `GET` | `/api/summary` | Total revenue, orders, units sold, average order value |
+| `GET` | `/api/trend` | Revenue and order count grouped by month |
+| `GET` | `/api/top-products?limit=5` | Products ranked by revenue |
+| `GET` | `/api/category-revenue` | Revenue and order count per category |
+| `GET` | `/api/orders?page=1&limit=20` | Paginated order line items, newest first |
+| `GET` | `/api/imports` | Most recent upload batches |
+| `GET` | `/api/imports/:id/errors` | Rejected rows of one batch, with reasons |
+
+Example upload response:
+
+```json
+{
+  "batch_id": 7,
+  "file_name": "sales.csv",
+  "total_rows": 12,
+  "inserted_rows": 11,
+  "rejected_rows": 1
+}
+```
+
+## CSV format
+
+Required columns:
+
+| Column | Notes |
+| --- | --- |
+| `order_id` | External order identifier, unique per order |
+| `order_date` | `YYYY-MM-DD`, not in the future |
+| `customer_id` | External customer identifier |
+| `product_sku` | Product identifier |
+| `quantity` | Positive integer |
+| `unit_price` | Non-negative number |
+
+Optional columns: `customer_name`, `city`, `state`, `product_name`,
+`category`, `discount_percent` (0–100, default 0) and `status`
+(`completed`, `cancelled` or `returned`; default `completed`).
+
+A ready-to-upload example is in [`db/sample_sales.csv`](db/sample_sales.csv).
+After importing it, `/api/summary` reports revenue of ₹19,903.95 across
+10 orders and 17 units (the returned and cancelled rows are excluded).
+
+## Running locally
+
+With Docker (starts PostgreSQL, applies the schema, starts the API):
+
+```bash
+docker compose up --build
+```
+
+Then open http://localhost:3000 and upload `db/sample_sales.csv`.
+
+Without Docker, with your own PostgreSQL:
+
+```bash
+createdb sales_analytics
+psql -d sales_analytics -f db/schema.sql
+cp .env.example .env   # set DATABASE_URL
+npm install
+npm run dev
+```
+
+## Tests
+
+```bash
+npm test
+```
+
+The suite covers the CSV parser and validator (including the sample
+file's expected totals), the upload flow (valid import, rejected rows,
+duplicate line items, bad files), the report endpoints (date-range
+validation, pagination, numeric JSON) and the import-history endpoints.
+Database access is mocked in route tests, so no database is needed to
+run them. CI runs the same suite on every push.
+
+## Deployment
+
+The repository includes a `Dockerfile` for any container host and a
+`render.yaml` Blueprint for Render (web service + PostgreSQL). After
+the first deploy, run `db/schema.sql` against the production database
+once. The service reads `PORT` and `DATABASE_URL` from the environment;
+hosted databases that require SSL work when the connection string
+contains `sslmode=require` or `PGSSL=true` is set.
+
+## Project structure
+
+```
+src/
+  server.js            entry point
+  app.js               Express app (exported for tests)
+  db.js                PostgreSQL pool
+  routes/
+    upload.js          CSV import
+    analytics.js       summary, trend, top products, categories, orders
+    imports.js         import history and rejected rows
+  utils/
+    csvValidator.js    CSV parser and row validation
+  middleware/
+    errorHandler.js    central error responses
+public/                dashboard (HTML, CSS, vanilla JS, Chart.js)
+db/
+  schema.sql           tables, indexes, sales_fact view
+  sample_sales.csv     example import file
+tests/                 Jest + Supertest suites
+```
+
+## Roadmap
+
+- JWT authentication for the upload and import-history endpoints
+- CSV export of filtered orders
+- Request logging and rate limiting
+- OpenAPI description of the API
