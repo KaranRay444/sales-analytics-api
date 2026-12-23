@@ -1,6 +1,7 @@
 jest.mock('../src/db', () => ({
   query: jest.fn(),
   pool: { connect: jest.fn() },
+  ensureSchema: jest.fn().mockResolvedValue(undefined),
 }));
 
 const request = require('supertest');

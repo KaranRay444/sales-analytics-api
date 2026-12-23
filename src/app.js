@@ -9,7 +9,18 @@ const errorHandler = require('./middleware/errorHandler');
 const app = express();
 
 app.use(express.json());
-app.use(async (req,res,next)=>{ try{ await ensureSchema(); next(); }catch(err){ next(err); } });
+
+// On serverless hosts there is no separate migration step, so the schema
+// is created on the first request. ensureSchema caches its promise, which
+// makes this a no-op for every request after the first.
+app.use(async (req, res, next) => {
+  try {
+    await ensureSchema();
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
 // Liveness + database connectivity check, used by hosting platforms.

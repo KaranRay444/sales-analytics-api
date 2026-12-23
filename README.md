@@ -9,6 +9,10 @@ files and viewing the reports.
 Built with Node.js, Express and PostgreSQL. No ORM — the SQL is written
 by hand and every query is parameterized.
 
+Live demo: https://sales.karanrajbhar.in — the dashboard and API run on
+Vercel with a Neon PostgreSQL database. Upload `db/sample_sales.csv`
+from the dashboard to see the import and reports with sample data.
+
 ## How the import works
 
 1. A CSV file is uploaded to `POST /api/upload`.
