@@ -1,0 +1,13 @@
+order_id,order_date,customer_id,customer_name,city,state,product_sku,product_name,category,quantity,unit_price,discount_percent,status
+ORD1001,2026-10-03,CUST001,Aarav Shah,Surat,Gujarat,SKU001,Wireless Mouse,Electronics,2,899,10,completed
+ORD1002,2026-10-05,CUST002,Meera Patel,Ahmedabad,Gujarat,SKU002,Mechanical Keyboard,Electronics,1,2499,5,completed
+ORD1003,2026-10-12,CUST003,Rohan Verma,Vadodara,Gujarat,SKU003,Cotton T-Shirt,Clothing,3,599,0,completed
+ORD1004,2026-10-18,CUST001,Aarav Shah,Surat,Gujarat,SKU004,Running Shoes,Footwear,1,2999,15,completed
+ORD1005,2026-11-02,CUST004,Sneha Iyer,Rajkot,Gujarat,SKU001,Wireless Mouse,Electronics,1,899,0,completed
+ORD1006,2026-11-09,CUST005,Kabir Singh,Surat,Gujarat,SKU005,Backpack,Accessories,2,1499,20,completed
+ORD1007,2026-11-15,CUST002,Meera Patel,Ahmedabad,Gujarat,SKU003,Cotton T-Shirt,Clothing,2,599,10,returned
+ORD1008,2026-11-21,CUST006,Priya Nair,Surat,Gujarat,SKU002,Mechanical Keyboard,Electronics,1,2499,10,completed
+ORD1009,2026-12-01,CUST003,Rohan Verma,Vadodara,Gujarat,SKU004,Running Shoes,Footwear,1,2999,0,completed
+ORD1010,2026-12-06,CUST007,Dev Joshi,Ahmedabad,Gujarat,SKU005,Backpack,Accessories,1,1499,5,completed
+ORD1011,2026-12-10,CUST004,Sneha Iyer,Rajkot,Gujarat,SKU006,Water Bottle,Accessories,4,399,0,completed
+ORD1012,2026-12-14,CUST008,Ananya Rao,Surat,Gujarat,SKU001,Wireless Mouse,Electronics,3,899,5,cancelled
