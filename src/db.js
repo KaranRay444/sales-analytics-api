@@ -28,4 +28,21 @@ function query(text, params) {
   return pool.query(text, params);
 }
 
-module.exports = { pool, query };
+// Serverless (Vercel): create tables on first request if missing.
+// Schema uses CREATE TABLE IF NOT EXISTS, safe to run repeatedly.
+let schemaPromise = null;
+function ensureSchema() {
+  if (!connectionString) return Promise.resolve();
+  if (!schemaPromise) {
+    const fs = require('fs');
+    const path = require('path');
+    const sql = fs.readFileSync(path.join(__dirname, '..', 'db', 'schema.sql'), 'utf8');
+    schemaPromise = pool.query(sql).catch((err) => {
+      schemaPromise = null;
+      throw err;
+    });
+  }
+  return schemaPromise;
+}
+
+module.exports = { pool, query, ensureSchema };

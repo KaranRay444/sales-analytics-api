@@ -1,6 +1,6 @@
 const path = require('path');
 const express = require('express');
-const { query } = require('./db');
+const { query, ensureSchema } = require('./db');
 const uploadRouter = require('./routes/upload');
 const analyticsRouter = require('./routes/analytics');
 const importsRouter = require('./routes/imports');
@@ -9,6 +9,7 @@ const errorHandler = require('./middleware/errorHandler');
 const app = express();
 
 app.use(express.json());
+app.use(async (req,res,next)=>{ try{ await ensureSchema(); next(); }catch(err){ next(err); } });
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
 // Liveness + database connectivity check, used by hosting platforms.
