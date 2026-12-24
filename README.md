@@ -46,6 +46,7 @@ All responses are JSON. Report endpoints accept optional `from` and
 | `GET` | `/api/orders?page=1&limit=20` | Paginated order line items, newest first |
 | `GET` | `/api/imports` | Most recent upload batches |
 | `GET` | `/api/imports/:id/errors` | Rejected rows of one batch, with reasons |
+| `POST` | `/api/discrepancy/check` | Compare two report CSVs (multipart fields `reportA`, `reportB`, max 5 MB each) and list mismatches with likely reasons |
 
 Example upload response:
 
@@ -58,6 +59,43 @@ Example upload response:
   "rejected_rows": 1
 }
 ```
+
+## Report discrepancy checker
+
+Upload any two reports to `POST /api/discrepancy/check` (or use the
+checker section on the dashboard) and the app lists where they
+disagree, with a plain-language likely reason for each mismatch.
+Nothing is stored.
+
+The classic case is stock reports: one file is raw-material-wise
+opening/closing, the other is restaurant-wise opening/closing for the
+same materials. The checker handles that directly:
+
+- Column roles are detected from header names, so the files do not
+  need identical headers. Key columns: item / raw material / product /
+  SKU, restaurant / outlet / branch, date. Measure columns: opening,
+  closing, purchase / inward, consumption / usage, wastage,
+  quantity / qty, amount / total. Matching is case, space and
+  underscore insensitive.
+- If one report is finer than the other (restaurant + item vs item
+  only), it is added up to the common key level for the comparison,
+  and the restaurant-wise breakdown is returned for mismatched items
+  so the difference can be located.
+- Duplicate rows for a key are added together and counted.
+- Numbers may contain commas, currency symbols and `(50)`-style
+  negatives; blank rows are ignored.
+- Each discrepancy row carries the key, measure, both values, the
+  difference, percent difference, and a likely reason — for example
+  "opening matches but closing differs" points at unrecorded
+  consumption/wastage/transfer, a missing key points at a missing
+  entry or a different item name, and a very small difference points
+  at rounding or a unit conversion (kg vs g). Reasons are
+  possibilities to check, not certainties.
+
+Example: Report A says Rice opening 100, closing 80. Report B
+(restaurant-wise) says Surat 60/45 and Ahmedabad 40/25. The checker
+reports one mismatch — Rice closing 80 vs 70, difference −10 — with
+the restaurant breakdown attached.
 
 ## CSV format
 
@@ -109,7 +147,9 @@ npm test
 The suite covers the CSV parser and validator (including the sample
 file's expected totals), the upload flow (valid import, rejected rows,
 duplicate line items, bad files), the report endpoints (date-range
-validation, pagination, numeric JSON) and the import-history endpoints.
+validation, pagination, numeric JSON), the import-history endpoints
+and the discrepancy checker (alias headers, granularity aggregation,
+duplicates, missing keys, reason logic and the route).
 Database access is mocked in route tests, so no database is needed to
 run them. CI runs the same suite on every push.
 
@@ -133,8 +173,10 @@ src/
     upload.js          CSV import
     analytics.js       summary, trend, top products, categories, orders
     imports.js         import history and rejected rows
+    discrepancy.js     two-report discrepancy check
   utils/
     csvValidator.js    CSV parser and row validation
+    discrepancy.js     column detection, aggregation, reason logic
   middleware/
     errorHandler.js    central error responses
 public/                dashboard (HTML, CSS, vanilla JS, Chart.js)

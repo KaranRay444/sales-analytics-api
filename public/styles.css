@@ -302,6 +302,85 @@ input[type="date"]:focus-visible {
   color: var(--success);
 }
 
+/* ---------- Discrepancy checker ---------- */
+
+.discrepancy-form {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+.file-field {
+  flex: 1 1 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--muted);
+}
+
+.file-field input[type="file"] {
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: #fafbfc;
+  border: 1.5px dashed #c3ccd9;
+  border-radius: var(--radius);
+  padding: 12px;
+  width: 100%;
+}
+
+.discrepancy-form .btn-primary {
+  padding: 10px 22px;
+}
+
+.discrepancy-summary {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.discrepancy-stat {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.discrepancy-stat .kpi-value {
+  font-size: 20px;
+}
+
+.discrepancy-note {
+  margin: 0 0 10px;
+  font-size: 13.5px;
+}
+
+.discrepancy-note:empty {
+  display: none;
+}
+
+td .breakdown {
+  display: block;
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+@media (max-width: 860px) {
+  .discrepancy-summary {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .discrepancy-form .btn-primary {
+    width: 100%;
+  }
+}
+
 .upload-result.error {
   color: var(--danger);
 }

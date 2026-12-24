@@ -53,6 +53,53 @@
       <p class="upload-result" id="upload-result" role="status"></p>
     </section>
 
+    <section class="card upload-card" aria-labelledby="discrepancy-heading">
+      <div class="upload-copy">
+        <h2 id="discrepancy-heading">Report discrepancy checker</h2>
+        <p>
+          Upload any two reports and compare them — for example a
+          raw-material-wise opening/closing report against a
+          restaurant-wise opening/closing report. Column names do not
+          need to match exactly, and the finer report is added up to the
+          common level. Mismatches are listed with a likely reason.
+          Nothing is stored.
+        </p>
+      </div>
+      <form id="discrepancy-form" class="discrepancy-form">
+        <label class="file-field">
+          <span>Report A</span>
+          <input type="file" id="report-a-input" accept=".csv">
+        </label>
+        <label class="file-field">
+          <span>Report B</span>
+          <input type="file" id="report-b-input" accept=".csv">
+        </label>
+        <button type="submit" class="btn btn-primary" id="discrepancy-button" disabled>
+          Check discrepancy
+        </button>
+      </form>
+      <p class="upload-result" id="discrepancy-result" role="status"></p>
+      <div id="discrepancy-output" hidden>
+        <div class="discrepancy-summary" id="discrepancy-summary"></div>
+        <p class="muted discrepancy-note" id="discrepancy-note"></p>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Key</th>
+                <th>Measure</th>
+                <th class="num">Report A</th>
+                <th class="num">Report B</th>
+                <th class="num">Difference</th>
+                <th>Likely reason</th>
+              </tr>
+            </thead>
+            <tbody id="discrepancy-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
     <p class="notice" id="empty-notice" hidden>
       No sales data yet. Upload a CSV file above and the reports will appear here.
     </p>

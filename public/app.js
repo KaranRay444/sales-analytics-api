@@ -32,6 +32,15 @@ const els = {
   ordersPrev: document.getElementById('orders-prev'),
   ordersNext: document.getElementById('orders-next'),
   ordersPageInfo: document.getElementById('orders-page-info'),
+  discrepancyForm: document.getElementById('discrepancy-form'),
+  reportAInput: document.getElementById('report-a-input'),
+  reportBInput: document.getElementById('report-b-input'),
+  discrepancyButton: document.getElementById('discrepancy-button'),
+  discrepancyResult: document.getElementById('discrepancy-result'),
+  discrepancyOutput: document.getElementById('discrepancy-output'),
+  discrepancySummary: document.getElementById('discrepancy-summary'),
+  discrepancyNote: document.getElementById('discrepancy-note'),
+  discrepancyBody: document.getElementById('discrepancy-body'),
 };
 
 const CHART_COLORS = ['#2456c8', '#5b8def', '#93b4f5', '#334155', '#64748b', '#a8b6c8'];
@@ -383,5 +392,129 @@ els.ordersNext.addEventListener('click', () => {
     loadOrders().catch(() => {});
   }
 });
+
+// ---------- Report discrepancy checker ----------
+
+function formatMeasure(value) {
+  if (value === null || value === undefined) return '—';
+  return Number(value).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+}
+
+function keyLabel(key) {
+  return Object.values(key).join(' · ');
+}
+
+function breakdownHtml(breakdown) {
+  if (!breakdown) return '';
+  const source = breakdown.source === 'reportB' ? 'Report B' : 'Report A';
+  const rows = breakdown.rows
+    .map((row) => {
+      const measures = Object.entries(row.measures)
+        .map(([role, value]) => `${role} ${formatMeasure(value)}`)
+        .join(', ');
+      return `${escapeHtml(keyLabel(row.key))}: ${escapeHtml(measures)}`;
+    })
+    .join('<br>');
+  return `<span class="breakdown">${source} breakdown:<br>${rows}</span>`;
+}
+
+function renderDiscrepancy(data) {
+  const { summary, mapping, discrepancies } = data;
+  const stats = [
+    ['Matched', summary.matchedKeys],
+    ['Mismatched', summary.mismatchedKeys],
+    ['Missing in A', summary.missingInA],
+    ['Missing in B', summary.missingInB],
+  ];
+  els.discrepancySummary.innerHTML = stats
+    .map(
+      ([label, value]) => `<div class="discrepancy-stat">
+        <span class="kpi-label">${label}</span>
+        <span class="kpi-value">${formatCount(value)}</span>
+      </div>`
+    )
+    .join('');
+
+  const totalDiff = Object.entries(summary.totalAbsDifference)
+    .map(([role, value]) => `${role} ${formatMeasure(value)}`)
+    .join(', ');
+  els.discrepancyNote.textContent = [
+    mapping.granularityNote,
+    `Compared on ${mapping.commonKeys.join(' + ')}; measures: ${mapping.commonMeasures.join(', ')}.`,
+    totalDiff ? `Total absolute difference: ${totalDiff}.` : '',
+    data.truncated ? 'Showing the first 1000 discrepancy rows.' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  if (discrepancies.length === 0) {
+    els.discrepancyBody.innerHTML =
+      '<tr><td colspan="6" class="muted">No discrepancies — both reports agree.</td></tr>';
+  } else {
+    els.discrepancyBody.innerHTML = discrepancies
+      .map(
+        (row) => `<tr>
+          <td>${escapeHtml(keyLabel(row.key))}</td>
+          <td>${escapeHtml(row.measureLabel)}</td>
+          <td class="num">${formatMeasure(row.valueA)}</td>
+          <td class="num">${formatMeasure(row.valueB)}</td>
+          <td class="num">${formatMeasure(row.difference)}${
+            row.percentDifference !== null && row.percentDifference !== undefined
+              ? `<br><span class="muted">${formatMeasure(row.percentDifference)}%</span>`
+              : ''
+          }</td>
+          <td>${escapeHtml(row.reason)}${breakdownHtml(row.breakdown)}</td>
+        </tr>`
+      )
+      .join('');
+  }
+  els.discrepancyOutput.hidden = false;
+}
+
+function updateDiscrepancyButton() {
+  els.discrepancyButton.disabled =
+    !els.reportAInput.files[0] || !els.reportBInput.files[0];
+}
+els.reportAInput.addEventListener('change', updateDiscrepancyButton);
+els.reportBInput.addEventListener('change', updateDiscrepancyButton);
+
+els.discrepancyForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const fileA = els.reportAInput.files[0];
+  const fileB = els.reportBInput.files[0];
+  if (!fileA || !fileB) return;
+
+  els.discrepancyButton.disabled = true;
+  els.discrepancyButton.textContent = 'Checking…';
+  els.discrepancyResult.className = 'upload-result';
+  els.discrepancyResult.textContent = '';
+  els.discrepancyOutput.hidden = true;
+
+  try {
+    const formData = new FormData();
+    formData.append('reportA', fileA);
+    formData.append('reportB', fileB);
+    const response = await fetch('/api/discrepancy/check', {
+      method: 'POST',
+      body: formData,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Check failed (${response.status})`);
+
+    renderDiscrepancy(data);
+    els.discrepancyResult.classList.add('success');
+    els.discrepancyResult.textContent =
+      data.summary.discrepancyRows === 0
+        ? 'Both reports agree — no discrepancies found.'
+        : `Found ${data.summary.discrepancyRows} discrepancy row(s).`;
+  } catch (err) {
+    els.discrepancyResult.classList.add('error');
+    els.discrepancyResult.textContent = err.message;
+  } finally {
+    els.discrepancyButton.textContent = 'Check discrepancy';
+    updateDiscrepancyButton();
+  }
+});
+
 
 loadDashboard();
