@@ -33,7 +33,10 @@ describe('detectColumns / parseNumber', () => {
       purchase: 'Purchase Qty',
       wastage: 'Wastage',
     });
-    expect(mapping.unmappedHeaders).toEqual(['Remarks']);
+    // Unknown columns are kept as custom columns, never dropped.
+    expect(mapping.custom).toEqual({ 'custom:remarks': 'Remarks' });
+    expect(mapping.unmappedHeaders).toEqual([]);
+    expect(mapping.columns).toHaveLength(7);
   });
 
   test('parses currency, commas, negatives and blanks', () => {
@@ -197,7 +200,7 @@ describe('POST /api/discrepancy/check', () => {
     expect(res.body.error).toMatch(/reportB/);
   });
 
-  test('returns 400 for non-CSV files', async () => {
+  test('returns 400 for unsupported files', async () => {
     const res = await request(app)
       .post('/api/discrepancy/check')
       .attach('reportA', Buffer.from('hello'), 'a.txt')

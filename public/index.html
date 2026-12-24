@@ -57,11 +57,14 @@
       <div class="upload-copy">
         <h2 id="discrepancy-heading">Report discrepancy checker</h2>
         <p>
-          Upload any two reports and compare them — for example a
-          raw-material-wise opening/closing report against a
-          restaurant-wise opening/closing report. Column names are
-          auto-detected — custom or Hinglish headers work too — and
-          the finer report is added up to the common level.
+          Upload any two reports (CSV or Excel) and compare them —
+          for example a raw-material-wise opening/closing report
+          against a restaurant-wise opening/closing report. Every
+          column is kept and compared: column names are
+          auto-detected — custom or Hinglish headers work too —
+          unknown columns are compared as custom columns, and
+          columns present in only one report are listed by name.
+          The finer report is added up to the common level.
           Mismatches are listed with a likely reason. Nothing is
           stored.
         </p>
@@ -69,11 +72,11 @@
       <form id="discrepancy-form" class="discrepancy-form">
         <label class="file-field">
           <span>Report A</span>
-          <input type="file" id="report-a-input" accept=".csv">
+          <input type="file" id="report-a-input" accept=".csv,.xlsx,.xls">
         </label>
         <label class="file-field">
           <span>Report B</span>
-          <input type="file" id="report-b-input" accept=".csv">
+          <input type="file" id="report-b-input" accept=".csv,.xlsx,.xls">
         </label>
         <button type="submit" class="btn btn-primary" id="discrepancy-button" disabled>
           Check discrepancy
@@ -100,6 +103,39 @@
           </table>
         </div>
       </div>
+    </section>
+
+
+    <section class="card upload-card" aria-labelledby="dataset-heading">
+      <div class="upload-copy">
+        <h2 id="dataset-heading">Upload any CSV / Excel</h2>
+        <p>
+          Upload any spreadsheet — whatever columns it has, all of
+          them are saved as a dataset with a type detected per
+          column. Nothing is dropped because a column name is
+          unknown. Maximum size 5 MB, 10,000 rows, 200 columns.
+        </p>
+      </div>
+      <form id="dataset-form" class="discrepancy-form">
+        <label class="file-field">
+          <span>CSV / Excel file</span>
+          <input type="file" id="dataset-input" accept=".csv,.xlsx,.xls">
+        </label>
+        <button type="submit" class="btn btn-primary" id="dataset-button" disabled>
+          Save dataset
+        </button>
+      </form>
+      <p class="upload-result" id="dataset-result" role="status"></p>
+      <div id="dataset-output" hidden>
+        <p class="muted discrepancy-note" id="dataset-meta"></p>
+        <div class="table-scroll">
+          <table>
+            <thead id="dataset-head"></thead>
+            <tbody id="dataset-body"></tbody>
+          </table>
+        </div>
+      </div>
+      <div id="dataset-list"></div>
     </section>
 
     <p class="notice" id="empty-notice" hidden>

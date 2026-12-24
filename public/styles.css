@@ -523,3 +523,31 @@ td.num {
 .footer p {
   margin: 4px 0 0;
 }
+
+/* ---------- Generic datasets ---------- */
+
+.dataset-list-heading {
+  margin: 14px 0 6px;
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.dataset-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 14px;
+}
+
+.dataset-list li {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+#dataset-output .table-scroll {
+  max-height: 420px;
+  overflow: auto;
+}
+
+#dataset-output td {
+  white-space: nowrap;
+}

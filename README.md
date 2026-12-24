@@ -46,7 +46,10 @@ All responses are JSON. Report endpoints accept optional `from` and
 | `GET` | `/api/orders?page=1&limit=20` | Paginated order line items, newest first |
 | `GET` | `/api/imports` | Most recent upload batches |
 | `GET` | `/api/imports/:id/errors` | Rejected rows of one batch, with reasons |
-| `POST` | `/api/discrepancy/check` | Compare two report CSVs (multipart fields `reportA`, `reportB`, max 5 MB each) and list mismatches with likely reasons |
+| `POST` | `/api/discrepancy/check` | Compare two reports — CSV or Excel (multipart fields `reportA`, `reportB`, max 5 MB each) — every column kept, mismatches listed with likely reasons |
+| `POST` | `/api/datasets/upload` | Save any CSV / Excel file as a dataset with all columns (multipart field `file`, max 5 MB, 10,000 rows, 200 columns) |
+| `GET` | `/api/datasets` | Recent datasets with column names/types and row counts |
+| `GET` | `/api/datasets/:id` | One dataset: columns plus a preview of the first 100 rows |
 
 Example upload response:
 
@@ -62,10 +65,18 @@ Example upload response:
 
 ## Report discrepancy checker
 
-Upload any two reports to `POST /api/discrepancy/check` (or use the
-checker section on the dashboard) and the app lists where they
-disagree, with a plain-language likely reason for each mismatch.
-Nothing is stored.
+Upload any two reports — CSV or Excel (`.csv`, `.xlsx`, `.xls`,
+first sheet) — to `POST /api/discrepancy/check` (or use the checker
+section on the dashboard) and the app lists where they disagree,
+with a plain-language likely reason for each mismatch. Nothing is
+stored. Every column is kept: blank headers are renamed
+(`column_N`), duplicate headers are suffixed, and a column that
+matches no known role becomes a custom column instead of being
+dropped — common custom numeric columns are compared as measures,
+common custom text columns as attributes, and columns present in
+only one report are listed by name (`summary.onlyInA` /
+`summary.onlyInB`). Only blank / serial-index columns are marked
+ignored, and even those appear in the detected-columns list.
 
 The classic case is stock reports: one file is raw-material-wise
 opening/closing, the other is restaurant-wise opening/closing for the
@@ -107,6 +118,21 @@ Example: Report A says Rice opening 100, closing 80. Report B
 (restaurant-wise) says Surat 60/45 and Ahmedabad 40/25. The checker
 reports one mismatch — Rice closing 80 vs 70, difference −10 — with
 the restaurant breakdown attached.
+
+## Generic datasets — upload any CSV / Excel
+
+`POST /api/datasets/upload` saves any spreadsheet as-is, whatever
+columns it has: every column name is kept (blank headers renamed,
+duplicates suffixed), a type is inferred per column from its values
+(`number`, `date` or `text`), and every row is stored whole as
+JSONB. Excel numbers stay numbers and Excel dates become ISO date
+strings. Limits: 5 MB file, 10,000 rows, 200 columns, first sheet
+only. `GET /api/datasets` lists recent datasets and
+`GET /api/datasets/:id` returns the columns plus a preview of the
+first 100 rows. The dashboard has an "Upload any CSV / Excel"
+section with a dynamic preview table showing every column. When no
+database is configured the dataset endpoints answer `503` instead
+of pretending the upload was saved.
 
 ## CSV format
 
@@ -159,9 +185,12 @@ The suite covers the CSV parser and validator (including the sample
 file's expected totals), the upload flow (valid import, rejected rows,
 duplicate line items, bad files), the report endpoints (date-range
 validation, pagination, numeric JSON), the import-history endpoints
-and the discrepancy checker (alias headers, granularity aggregation,
+the discrepancy checker (alias headers, granularity aggregation,
 duplicates, missing keys, reason logic, the route, and AI column
-detection with mocked Gemini responses including fallback paths).
+detection with mocked Gemini responses including fallback paths),
+and all-columns handling (Excel parsing for `.xlsx`/`.xls`, custom
+numeric/text column comparison, only-in-one-report listing, generic
+dataset upload/list/preview with a mocked database).
 Database access is mocked in route tests, so no database is needed to
 run them. CI runs the same suite on every push.
 
@@ -192,10 +221,12 @@ src/
     analytics.js       summary, trend, top products, categories, orders
     imports.js         import history and rejected rows
     discrepancy.js     two-report discrepancy check
+    datasets.js        generic any-CSV/Excel dataset upload
   utils/
     csvValidator.js    CSV parser and row validation
     discrepancy.js     column detection, aggregation, reason logic
     aiColumnMapping.js Gemini column detection with alias fallback
+    tableParser.js     shared CSV/Excel parsing, all columns kept
   middleware/
     errorHandler.js    central error responses
 public/                dashboard (HTML, CSS, vanilla JS, Chart.js)

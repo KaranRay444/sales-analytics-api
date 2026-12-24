@@ -20,7 +20,7 @@ const ORDER_STATUSES = ['completed', 'cancelled', 'returned'];
  * Returns { headers: string[], rows: object[] } where each row is keyed
  * by header name. Blank lines are ignored.
  */
-function parseCsv(text) {
+function parseCsvRecords(text) {
   const clean = text.replace(/^\uFEFF/, '');
   const records = [];
   let record = [];
@@ -59,7 +59,11 @@ function parseCsv(text) {
     records.push(record);
   }
 
-  const nonEmpty = records.filter((r) => r.some((value) => value !== ''));
+  return records.filter((r) => r.some((value) => value !== ''));
+}
+
+function parseCsv(text) {
+  const nonEmpty = parseCsvRecords(text);
   if (nonEmpty.length === 0) return { headers: [], rows: [] };
 
   const [headers, ...data] = nonEmpty;
@@ -127,6 +131,7 @@ function validateRow(row) {
 
 module.exports = {
   parseCsv,
+  parseCsvRecords,
   validateHeaders,
   validateRow,
   isValidDateString,

@@ -42,6 +42,15 @@ const els = {
   discrepancySummary: document.getElementById('discrepancy-summary'),
   discrepancyNote: document.getElementById('discrepancy-note'),
   discrepancyBody: document.getElementById('discrepancy-body'),
+  datasetForm: document.getElementById('dataset-form'),
+  datasetInput: document.getElementById('dataset-input'),
+  datasetButton: document.getElementById('dataset-button'),
+  datasetResult: document.getElementById('dataset-result'),
+  datasetOutput: document.getElementById('dataset-output'),
+  datasetMeta: document.getElementById('dataset-meta'),
+  datasetHead: document.getElementById('dataset-head'),
+  datasetBody: document.getElementById('dataset-body'),
+  datasetList: document.getElementById('dataset-list'),
 };
 
 const CHART_COLORS = ['#2456c8', '#5b8def', '#93b4f5', '#334155', '#64748b', '#a8b6c8'];
@@ -411,7 +420,7 @@ function breakdownHtml(breakdown) {
   const rows = breakdown.rows
     .map((row) => {
       const measures = Object.entries(row.measures)
-        .map(([role, value]) => `${role} ${formatMeasure(value)}`)
+        .map(([role, value]) => `${role.replace(/^custom:/, '')} ${formatMeasure(value)}`)
         .join(', ');
       return `${escapeHtml(keyLabel(row.key))}: ${escapeHtml(measures)}`;
     })
@@ -422,7 +431,7 @@ function breakdownHtml(breakdown) {
 function mappingLine(label, reportMapping) {
   if (!reportMapping) return '';
   const columns = (reportMapping.detectedColumns || [])
-    .map((col) => `${col.header} → ${col.role}`)
+    .map((col) => `${col.header} → ${col.role.replace(/^custom:/, '')}`)
     .join(', ');
   if (!columns) return '';
   const how =
@@ -434,9 +443,17 @@ function mappingLine(label, reportMapping) {
 
 function renderDiscrepancy(data) {
   const { summary, mapping, discrepancies } = data;
+  const onlyLine = (label, columns) =>
+    columns && columns.length > 0
+      ? `<p><strong>${label}</strong> only: ${escapeHtml(
+          columns.map((col) => col.header).join(', ')
+        )}</p>`
+      : '';
   els.discrepancyMapping.innerHTML =
     mappingLine('Report A', mapping.reportA) +
-    mappingLine('Report B', mapping.reportB);
+    mappingLine('Report B', mapping.reportB) +
+    onlyLine('In Report A', summary.onlyInA || mapping.onlyInA) +
+    onlyLine('In Report B', summary.onlyInB || mapping.onlyInB);
   const stats = [
     ['Matched', summary.matchedKeys],
     ['Mismatched', summary.mismatchedKeys],
@@ -453,11 +470,13 @@ function renderDiscrepancy(data) {
     .join('');
 
   const totalDiff = Object.entries(summary.totalAbsDifference)
-    .map(([role, value]) => `${role} ${formatMeasure(value)}`)
+    .map(([role, value]) => `${role.replace(/^custom:/, '')} ${formatMeasure(value)}`)
     .join(', ');
   els.discrepancyNote.textContent = [
     mapping.granularityNote,
-    `Compared on ${mapping.commonKeys.join(' + ')}; measures: ${mapping.commonMeasures.join(', ')}.`,
+        `Compared on ${mapping.commonKeys.join(' + ')}; measures: ${mapping.commonMeasures
+      .map((role) => role.replace(/^custom:/, ''))
+      .join(', ')}${(mapping.commonAttributes || []).length ? `; text columns: ${mapping.commonAttributes.map((role) => role.replace(/^custom:/, '')).join(', ')}` : ''}.`,
     totalDiff ? `Total absolute difference: ${totalDiff}.` : '',
     data.truncated ? 'Showing the first 1000 discrepancy rows.' : '',
   ]
@@ -473,8 +492,12 @@ function renderDiscrepancy(data) {
         (row) => `<tr>
           <td>${escapeHtml(keyLabel(row.key))}</td>
           <td>${escapeHtml(row.measureLabel)}</td>
-          <td class="num">${formatMeasure(row.valueA)}</td>
-          <td class="num">${formatMeasure(row.valueB)}</td>
+          <td class="num">${escapeHtml(
+            typeof row.valueA === 'number' ? formatMeasure(row.valueA) : row.valueA ?? '—'
+          )}</td>
+          <td class="num">${escapeHtml(
+            typeof row.valueB === 'number' ? formatMeasure(row.valueB) : row.valueB ?? '—'
+          )}</td>
           <td class="num">${formatMeasure(row.difference)}${
             row.percentDifference !== null && row.percentDifference !== undefined
               ? `<br><span class="muted">${formatMeasure(row.percentDifference)}%</span>`
@@ -534,4 +557,117 @@ els.discrepancyForm.addEventListener('submit', async (event) => {
 });
 
 
+// ---------- Generic datasets (any CSV / Excel, all columns) ----------
+
+function renderDatasetPreview(dataset) {
+  const columns = dataset.columns || [];
+  els.datasetMeta.textContent =
+    `${dataset.name} — ${formatCount(dataset.row_count)} row(s), ` +
+    `${columns.length} column(s): ` +
+    columns.map((col) => `${col.name} (${col.type})`).join(', ') +
+    (dataset.preview.length < dataset.row_count
+      ? `. Showing first ${dataset.preview.length} rows.`
+      : '.');
+  els.datasetHead.innerHTML =
+    '<tr>' +
+    columns.map((col) => `<th>${escapeHtml(col.name)}</th>`).join('') +
+    '</tr>';
+  els.datasetBody.innerHTML =
+    dataset.preview.length === 0
+      ? `<tr><td colspan="${columns.length}" class="muted">No rows</td></tr>`
+      : dataset.preview
+          .map(
+            (row) =>
+              '<tr>' +
+              columns
+                .map((col) => `<td>${escapeHtml(row[col.name] ?? '')}</td>`)
+                .join('') +
+              '</tr>'
+          )
+          .join('');
+  els.datasetOutput.hidden = false;
+}
+
+async function loadDatasets() {
+  try {
+    const datasets = await fetchJson('/api/datasets');
+    if (datasets.length === 0) {
+      els.datasetList.innerHTML = '<p class="muted">No datasets saved yet.</p>';
+      return;
+    }
+    els.datasetList.innerHTML =
+      '<h3 class="dataset-list-heading">Recent datasets</h3><ul class="dataset-list">' +
+      datasets
+        .map(
+          (dataset) => `<li>
+            <button type="button" class="btn-link" data-dataset-id="${dataset.id}">
+              ${escapeHtml(dataset.name)}
+            </button>
+            <span class="muted">${formatCount(dataset.row_count)} rows · ${
+              (dataset.columns || []).length
+            } columns · ${new Date(dataset.created_at).toLocaleString('en-IN')}</span>
+          </li>`
+        )
+        .join('') +
+      '</ul>';
+    els.datasetList.querySelectorAll('[data-dataset-id]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        try {
+          renderDatasetPreview(
+            await fetchJson(`/api/datasets/${button.dataset.datasetId}`)
+          );
+        } catch (err) {
+          els.datasetResult.className = 'upload-result error';
+          els.datasetResult.textContent = err.message;
+        }
+      });
+    });
+  } catch {
+    els.datasetList.innerHTML =
+      '<p class="muted">Saved datasets could not be loaded (database unavailable).</p>';
+  }
+}
+
+els.datasetInput.addEventListener('change', () => {
+  els.datasetButton.disabled = !els.datasetInput.files[0];
+});
+
+els.datasetForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const file = els.datasetInput.files[0];
+  if (!file) return;
+
+  els.datasetButton.disabled = true;
+  els.datasetButton.textContent = 'Saving…';
+  els.datasetResult.className = 'upload-result';
+  els.datasetResult.textContent = '';
+
+  try {
+    const formData = new FormData();
+    formData.append('file', file);
+    const response = await fetch('/api/datasets/upload', {
+      method: 'POST',
+      body: formData,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Upload failed (${response.status})`);
+
+    renderDatasetPreview(data);
+    els.datasetResult.classList.add('success');
+    els.datasetResult.textContent =
+      `Saved ${data.name}: ${formatCount(data.row_count)} rows, ` +
+      `${data.columns.length} columns — all columns kept.`;
+    els.datasetInput.value = '';
+    await loadDatasets();
+  } catch (err) {
+    els.datasetResult.classList.add('error');
+    els.datasetResult.textContent = err.message;
+  } finally {
+    els.datasetButton.textContent = 'Save dataset';
+    els.datasetButton.disabled = !els.datasetInput.files[0];
+  }
+});
+
+
 loadDashboard();
+loadDatasets();

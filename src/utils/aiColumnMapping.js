@@ -6,9 +6,14 @@
 // ("Samaan", "Shuruaat Stock", "Dukaan") are picked up automatically
 // instead of only known English aliases.
 //
+// Every column is kept: a header that matches no known role comes
+// back as a custom column (custom:<clean_name>) instead of being
+// dropped; only blank / serial-index columns may be "ignore".
+//
 // The AI output is never trusted blindly: it is validated strictly
-// (headers must exist, roles from an allowlist, no duplicate role in
-// a file, at least one common key and one common measure). Any
+// (headers must exist, roles from an allowlist or a sanitized custom
+// name, no duplicate role in a file, at least one common key and one
+// common measure or custom column). Any
 // failure — no key, timeout, HTTP error, invalid JSON, invalid
 // mapping — returns null and the caller falls back to the built-in
 // alias detection, so the checker keeps working with no key set.
@@ -56,13 +61,15 @@ function buildPrompt(parsedA, parsedB) {
     '- wastage: waste, spoilage, damage (barbaad, kharab)',
     '- quantity: a plain quantity/qty/units column that is not opening/closing/purchase/consumption/wastage',
     '- amount: money value, total amount, sales value (rakam, kul paisa)',
-    '- ignore: anything else (remarks, serial number, unit name, etc.)',
+    '- custom:<clean_snake_case_name>: ANY other column that does not confidently fit a role above (supplier, remarks, unit, tax %, brand, godown, etc.). Suggest a clean snake_case name, e.g. "Supplier Name" -> custom:supplier_name. Use the SAME custom name in both reports when the columns mean the same thing, even if the headers differ. Never drop a column.',
+    '- ignore: ONLY a blank header or a serial/index column (S.No, #, row number). Nothing else may be ignored.',
     '',
     'Rules:',
     '- Reply with strict JSON only. No markdown, no explanation.',
     '- Shape: {"reportA":[{"header":"<exact header>","role":"<role>","confidence":0.0}],"reportB":[...]}',
     '- Include every header of each report exactly once, copied character for character.',
-    '- Each role except "ignore" may be used at most once per report.',
+    '- Each role except "ignore" may be used at most once per report, custom roles included.',
+    '- Include every column: known role when confident, otherwise custom:<name>. No column may be left out.',
     '- confidence is a number between 0 and 1.',
     '',
     'Reports:',
@@ -125,6 +132,8 @@ function validateFileMapping(entries, headers) {
 
   const keys = {};
   const measures = {};
+  const custom = {};
+  const ignored = [];
   const confidence = {};
   const seenHeaders = new Set();
   const usedRoles = new Set();
@@ -135,7 +144,9 @@ function validateFileMapping(entries, headers) {
     if (typeof header !== 'string' || !headers.includes(header)) return null;
     if (seenHeaders.has(header)) return null;
     seenHeaders.add(header);
-    if (!ALL_ROLES.includes(role)) return null;
+    const isCustom =
+      typeof role === 'string' && /^custom:[a-z][a-z0-9_]{0,60}$/.test(role);
+    if (!ALL_ROLES.includes(role) && !isCustom) return null;
 
     let conf = entry.confidence;
     if (conf !== undefined) {
@@ -146,20 +157,35 @@ function validateFileMapping(entries, headers) {
       conf = null;
     }
 
-    if (role === 'ignore') continue;
+    if (role === 'ignore') {
+      ignored.push(header);
+      continue;
+    }
     if (usedRoles.has(role)) return null;
     usedRoles.add(role);
     confidence[role] = conf;
     if (KEY_ROLES.includes(role)) keys[role] = header;
+    else if (isCustom) custom[role] = header;
     else measures[role] = header;
   }
 
-  const unmappedHeaders = headers.filter(
-    (header) =>
-      !Object.values(keys).includes(header) &&
-      !Object.values(measures).includes(header)
-  );
-  return { keys, measures, unmappedHeaders, confidence };
+  // Headers the AI did not mention at all are kept as custom columns
+  // under their own clean name rather than dropped.
+  for (const header of headers) {
+    if (seenHeaders.has(header)) continue;
+    let role = `custom:${header
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'column'}`;
+    if (/^custom:\d/.test(role)) role = role.replace('custom:', 'custom:col_');
+    if (custom[role]) {
+      let suffix = 2;
+      while (custom[`${role}_${suffix}`]) suffix++;
+      role = `${role}_${suffix}`;
+    }
+    custom[role] = header;
+  }
+  return { keys, measures, custom, ignored, unmappedHeaders: ignored, confidence };
 }
 
 function validateAiMapping(reply, parsedA, parsedB) {
@@ -172,7 +198,15 @@ function validateAiMapping(reply, parsedA, parsedB) {
   const commonMeasures = Object.keys(mappingA.measures).filter(
     (role) => mappingB.measures[role]
   );
-  if (commonKeys.length === 0 || commonMeasures.length === 0) return null;
+  const commonCustom = Object.keys(mappingA.custom).filter(
+    (role) => mappingB.custom[role]
+  );
+  if (
+    commonKeys.length === 0 ||
+    (commonMeasures.length === 0 && commonCustom.length === 0)
+  ) {
+    return null;
+  }
 
   return { mappingA, mappingB };
 }

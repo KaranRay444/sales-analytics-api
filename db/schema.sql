@@ -88,6 +88,27 @@ CREATE INDEX IF NOT EXISTS idx_products_category
 CREATE INDEX IF NOT EXISTS idx_import_errors_batch
     ON import_errors (import_batch_id);
 
+-- Generic datasets: any CSV / Excel file uploaded as-is, with every
+-- column kept. Column names + inferred types live on the dataset;
+-- each row is stored whole as JSONB keyed by column name.
+CREATE TABLE IF NOT EXISTS datasets (
+    id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name       TEXT NOT NULL,
+    columns    JSONB NOT NULL,
+    row_count  INTEGER NOT NULL DEFAULT 0 CHECK (row_count >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS dataset_rows (
+    id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    dataset_id BIGINT NOT NULL REFERENCES datasets(id) ON DELETE CASCADE,
+    row_number INTEGER NOT NULL CHECK (row_number > 0),
+    data       JSONB NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_dataset_rows_dataset
+    ON dataset_rows (dataset_id, row_number);
+
 -- Flattened view used by every analytics query. Only completed orders
 -- count towards revenue; cancelled and returned orders stay in the
 -- tables for record but never reach the reports.

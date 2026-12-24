@@ -5,6 +5,7 @@ const uploadRouter = require('./routes/upload');
 const analyticsRouter = require('./routes/analytics');
 const importsRouter = require('./routes/imports');
 const discrepancyRouter = require('./routes/discrepancy');
+const datasetsRouter = require('./routes/datasets');
 const errorHandler = require('./middleware/errorHandler');
 
 const app = express();
@@ -37,6 +38,7 @@ app.get('/health', async (req, res) => {
 app.use('/api/upload', uploadRouter);
 app.use('/api/imports', importsRouter);
 app.use('/api/discrepancy', discrepancyRouter);
+app.use('/api/datasets', datasetsRouter);
 app.use('/api', analyticsRouter);
 
 app.use('/api', (req, res) => {

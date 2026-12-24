@@ -9,7 +9,10 @@
 // difference sits in.
 //
 // Column roles are detected from header names, so the two files do
-// not need identical headers. When GEMINI_API_KEY is set the route
+// not need identical headers. Every column is kept: a header that
+// matches no known role becomes a custom column (custom:<name>) and
+// is still compared when both reports have it; only blank / serial
+// index columns are marked ignored, and even those are listed. When GEMINI_API_KEY is set the route
 // asks Gemini to map the columns first (custom/Hinglish names too,
 // see aiColumnMapping.js); the built-in alias detection below is the
 // fallback. Reasons are plain-language possibilities, not certainties.
@@ -121,17 +124,76 @@ function heuristicRole(normalized) {
   return null;
 }
 
+// Clean snake_case name for a custom column, so "Supplier Name" in
+// one report and "supplier_name" in the other land on the same role.
+function customRoleName(header) {
+  const slug = String(header || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  if (!slug) return 'column';
+  return /^\d/.test(slug) ? `col_${slug}` : slug;
+}
+
+// Only truly blank / serial-index columns may be ignored.
+function isIndexHeader(header) {
+  const normalized = normalizeHeader(header);
+  return (
+    normalized === '' ||
+    ['sno', 'srno', 'serialno', 'serialnumber', 'index', 'rownumber', 'unnamed0'].includes(
+      normalized
+    )
+  );
+}
+
+function measureLabel(role, mappingA, mappingB) {
+  if (MEASURE_LABELS[role]) return MEASURE_LABELS[role];
+  const header =
+    (mappingA && mappingA.custom && mappingA.custom[role]) ||
+    (mappingB && mappingB.custom && mappingB.custom[role]);
+  if (header) return header;
+  return role
+    .replace(/^custom:/, '')
+    .split('_')
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+}
+
 /**
- * Detect key and measure columns from a header row.
- * Returns { keys: {item: header, ...}, measures: {opening: header, ...},
- *           unmappedHeaders: [...] }. First column wins per role.
+ * Detect key, measure and custom columns from a header row. Every
+ * header is accounted for — nothing is silently dropped.
+ * Returns { keys, measures, custom, ignored, unmappedHeaders, columns }
+ * where custom maps "custom:<name>" -> header, ignored lists blank /
+ * index headers, unmappedHeaders mirrors ignored for compatibility,
+ * and columns lists every header in file order with its role/kind.
+ * First column wins per known role; a second column for the same
+ * known role becomes a custom column instead of being dropped.
  */
 function detectColumns(headers) {
   const keys = {};
   const measures = {};
-  const unmappedHeaders = [];
+  const custom = {};
+  const ignored = [];
+  const columns = [];
+
+  const addCustom = (header) => {
+    let role = `custom:${customRoleName(header)}`;
+    if (custom[role]) {
+      let suffix = 2;
+      while (custom[`${role}_${suffix}`]) suffix++;
+      role = `${role}_${suffix}`;
+    }
+    custom[role] = header;
+    columns.push({ header, role, kind: 'custom' });
+  };
 
   for (const header of headers) {
+    if (isIndexHeader(header)) {
+      ignored.push(header);
+      columns.push({ header, role: 'ignore', kind: 'ignored' });
+      continue;
+    }
     const normalized = normalizeHeader(header);
     let detected = null;
 
@@ -141,18 +203,18 @@ function detectColumns(headers) {
     else if (measureRole) detected = { kind: 'measure', role: measureRole };
     else detected = heuristicRole(normalized);
 
-    if (!detected) {
-      unmappedHeaders.push(header);
-    } else if (detected.kind === 'key' && !keys[detected.role]) {
+    if (detected && detected.kind === 'key' && !keys[detected.role]) {
       keys[detected.role] = header;
-    } else if (detected.kind === 'measure' && !measures[detected.role]) {
+      columns.push({ header, role: detected.role, kind: 'key' });
+    } else if (detected && detected.kind === 'measure' && !measures[detected.role]) {
       measures[detected.role] = header;
+      columns.push({ header, role: detected.role, kind: 'measure' });
     } else {
-      unmappedHeaders.push(header);
+      addCustom(header);
     }
   }
 
-  return { keys, measures, unmappedHeaders };
+  return { keys, measures, custom, ignored, unmappedHeaders: ignored, columns };
 }
 
 // Numbers in report exports arrive as "1,200.50", "₹1,200", "(50)" for
@@ -203,9 +265,17 @@ function emptyMeasures(measureRoles) {
   return Object.fromEntries(measureRoles.map((role) => [role, null]));
 }
 
+function headerForRole(mapping, role) {
+  return (
+    mapping.measures[role] ||
+    (mapping.custom && mapping.custom[role]) ||
+    mapping.keys[role]
+  );
+}
+
 function addMeasures(target, row, mapping, measureRoles) {
   for (const role of measureRoles) {
-    const value = parseNumber(row[mapping.measures[role]]);
+    const value = parseNumber(row[headerForRole(mapping, role)]);
     if (value !== null) {
       target[role] = (target[role] === null ? 0 : target[role]) + value;
     }
@@ -219,7 +289,7 @@ function addMeasures(target, row, mapping, measureRoles) {
  * level (extra key roles, e.g. restaurant), a per-extra-key breakdown
  * is kept for each aggregated key.
  */
-function aggregateReport(parsed, mapping, commonKeyRoles, measureRoles) {
+function aggregateReport(parsed, mapping, commonKeyRoles, measureRoles, attributeRoles = []) {
   const ownKeyRoles = Object.keys(mapping.keys);
   const extraKeyRoles = ownKeyRoles.filter((role) => !commonKeyRoles.includes(role));
   const groups = new Map();
@@ -247,6 +317,7 @@ function aggregateReport(parsed, mapping, commonKeyRoles, measureRoles) {
       groups.set(groupKey, {
         key: Object.fromEntries(commonKeyRoles.map((role) => [role, values[role]])),
         measures: emptyMeasures(measureRoles),
+        attributes: Object.fromEntries(attributeRoles.map((role) => [role, new Map()])),
         rowCount: 0,
         duplicateRows: 0,
         breakdown: new Map(),
@@ -256,6 +327,15 @@ function aggregateReport(parsed, mapping, commonKeyRoles, measureRoles) {
     group.rowCount++;
     if (seen > 1) group.duplicateRows++;
     addMeasures(group.measures, row, mapping, measureRoles);
+    // Custom text columns: keep the distinct values per key so the
+    // two reports can be compared on them as attributes.
+    for (const role of attributeRoles) {
+      const raw = row[headerForRole(mapping, role)];
+      const display = raw === null || raw === undefined ? '' : String(raw).trim();
+      if (display !== '') {
+        group.attributes[role].set(display.toLowerCase().replace(/\s+/g, ' '), display);
+      }
+    }
 
     if (extraKeyRoles.length > 0) {
       const subKey = keyString(extraKeyRoles, values);
@@ -373,11 +453,70 @@ function duplicateNote(groupA, groupB) {
  * statusCode 400 when the files share no key column or no measure
  * column.
  */
+// A custom column counts as numeric when both reports carry values
+// for it and every non-blank value parses as a number; otherwise it
+// is compared as a text attribute.
+function isNumericColumn(parsed, header) {
+  let seen = 0;
+  for (const row of parsed.rows) {
+    const value = row[header];
+    if (value === null || value === undefined || String(value).trim() === '') continue;
+    if (parseNumber(value) === null) return false;
+    seen++;
+  }
+  return seen > 0;
+}
+
+function attributeDisplay(group, role) {
+  if (!group || !group.attributes[role] || group.attributes[role].size === 0) {
+    return null;
+  }
+  return [...group.attributes[role].values()].join(', ');
+}
+
+function sameAttributes(groupA, groupB, role) {
+  const a = groupA.attributes[role] || new Map();
+  const b = groupB.attributes[role] || new Map();
+  if (a.size !== b.size) return false;
+  for (const value of a.keys()) if (!b.has(value)) return false;
+  return true;
+}
+
+// Columns (by role) that exist in one report only, with their
+// header names — listed in the summary, never silently dropped.
+// Ignored blank/index columns are excluded here; they are still
+// listed in each report's detectedColumns.
+function onlyInColumns(mapping, otherMapping) {
+  const otherRoles = new Set([
+    ...Object.keys(otherMapping.keys),
+    ...Object.keys(otherMapping.measures),
+    ...Object.keys(otherMapping.custom || {}),
+  ]);
+  const entries = [
+    ...Object.entries(mapping.keys).map(([role, header]) => ({ header, role, kind: 'key' })),
+    ...Object.entries(mapping.measures).map(([role, header]) => ({
+      header,
+      role,
+      kind: 'measure',
+    })),
+    ...Object.entries(mapping.custom || {}).map(([role, header]) => ({
+      header,
+      role,
+      kind: 'custom',
+    })),
+  ];
+  return entries.filter((entry) => !otherRoles.has(entry.role));
+}
+
 function compareReports(parsedA, parsedB, options = {}) {
   const provided = options.mappings || null;
   const mappingA = provided ? provided.mappingA : detectColumns(parsedA.headers);
   const mappingB = provided ? provided.mappingB : detectColumns(parsedB.headers);
   const mappingSource = provided ? provided.source || 'ai' : 'alias';
+  for (const mapping of [mappingA, mappingB]) {
+    mapping.custom = mapping.custom || {};
+    mapping.ignored = mapping.ignored || mapping.unmappedHeaders || [];
+  }
 
   const commonKeyRoles = Object.keys(mappingA.keys).filter(
     (role) => mappingB.keys[role]
@@ -391,20 +530,38 @@ function compareReports(parsedA, parsedB, options = {}) {
     throw err;
   }
 
-  const commonMeasures = Object.keys(mappingA.measures).filter(
+  const knownMeasures = Object.keys(mappingA.measures).filter(
     (role) => mappingB.measures[role]
   );
-  if (commonMeasures.length === 0) {
+  const commonCustom = Object.keys(mappingA.custom).filter(
+    (role) => mappingB.custom[role]
+  );
+  const customNumeric = commonCustom.filter(
+    (role) =>
+      isNumericColumn(parsedA, mappingA.custom[role]) &&
+      isNumericColumn(parsedB, mappingB.custom[role])
+  );
+  const commonAttributes = commonCustom.filter(
+    (role) => !customNumeric.includes(role)
+  );
+  // All numeric columns compared as measures: known roles plus
+  // common custom numeric columns.
+  const commonMeasures = [...knownMeasures, ...customNumeric];
+
+  if (commonMeasures.length === 0 && commonAttributes.length === 0) {
     const err = new Error(
-      'Could not find a common measure column (opening, closing, purchase, consumption, wastage, quantity, or amount) in both reports. ' +
+      'Could not find a common measure column (opening, closing, purchase, consumption, wastage, quantity, amount, or any column present in both reports) in both reports. ' +
         `Report A columns: ${parsedA.headers.join(', ')}. Report B columns: ${parsedB.headers.join(', ')}.`
     );
     err.statusCode = 400;
     throw err;
   }
 
-  const aggA = aggregateReport(parsedA, mappingA, commonKeyRoles, commonMeasures);
-  const aggB = aggregateReport(parsedB, mappingB, commonKeyRoles, commonMeasures);
+  const onlyInA = onlyInColumns(mappingA, mappingB);
+  const onlyInB = onlyInColumns(mappingB, mappingA);
+
+  const aggA = aggregateReport(parsedA, mappingA, commonKeyRoles, commonMeasures, commonAttributes);
+  const aggB = aggregateReport(parsedB, mappingB, commonKeyRoles, commonMeasures, commonAttributes);
 
   const discrepancies = [];
   const totalAbsDifference = Object.fromEntries(commonMeasures.map((role) => [role, 0]));
@@ -428,6 +585,10 @@ function compareReports(parsedA, parsedB, options = {}) {
       const present = groupA || groupB;
       const presentIn = groupA ? 'Report A' : 'Report B';
       const missingFrom = groupA ? 'Report B' : 'Report A';
+      const missingReason =
+        `Present in ${presentIn} but missing in ${missingFrom} — possible missing entry, ` +
+        'a different item name/spelling, or the item was outside that report\'s period or filter.' +
+        dupNote;
       for (const measure of commonMeasures) {
         const value = present.measures[measure];
         if (value === null || withinTolerance(value, 0)) continue;
@@ -435,16 +596,29 @@ function compareReports(parsedA, parsedB, options = {}) {
         discrepancies.push({
           key,
           measure,
-          measureLabel: MEASURE_LABELS[measure],
+          measureLabel: measureLabel(measure, mappingA, mappingB),
           valueA: groupA ? round2(value) : null,
           valueB: groupB ? round2(value) : null,
           difference: round2(groupB ? value : -value),
           percentDifference: null,
           status: groupA ? 'missing_in_b' : 'missing_in_a',
-          reason:
-            `Present in ${presentIn} but missing in ${missingFrom} — possible missing entry, ` +
-            'a different item name/spelling, or the item was outside that report\'s period or filter.' +
-            dupNote,
+          reason: missingReason,
+          ...(breakdown ? { breakdown } : {}),
+        });
+      }
+      for (const role of commonAttributes) {
+        const value = attributeDisplay(present, role);
+        if (value === null) continue;
+        discrepancies.push({
+          key,
+          measure: role,
+          measureLabel: measureLabel(role, mappingA, mappingB),
+          valueA: groupA ? value : null,
+          valueB: groupB ? value : null,
+          difference: null,
+          percentDifference: null,
+          status: groupA ? 'missing_in_b' : 'missing_in_a',
+          reason: missingReason,
           ...(breakdown ? { breakdown } : {}),
         });
       }
@@ -468,7 +642,7 @@ function compareReports(parsedA, parsedB, options = {}) {
       discrepancies.push({
         key,
         measure,
-        measureLabel: MEASURE_LABELS[measure],
+        measureLabel: measureLabel(measure, mappingA, mappingB),
         valueA: round2(valueA),
         valueB: round2(valueB),
         difference: round2(difference),
@@ -479,13 +653,34 @@ function compareReports(parsedA, parsedB, options = {}) {
         ...(breakdown ? { breakdown } : {}),
       });
     }
+    for (const role of commonAttributes) {
+      if (sameAttributes(groupA, groupB, role)) continue;
+      keyMismatched = true;
+      discrepancies.push({
+        key,
+        measure: role,
+        measureLabel: measureLabel(role, mappingA, mappingB),
+        valueA: attributeDisplay(groupA, role),
+        valueB: attributeDisplay(groupB, role),
+        difference: null,
+        percentDifference: null,
+        status: 'mismatch',
+        reason:
+          'Text values differ between the reports for this column — possible different master data, ' +
+          'a renamed entry, or the reports were taken at different times.' +
+          dupNote,
+        ...(breakdown ? { breakdown } : {}),
+      });
+    }
     if (keyMismatched) mismatchedKeys++;
     else matchedKeys++;
   }
 
-  discrepancies.sort(
-    (x, y) => Math.abs(y.difference ?? 0) - Math.abs(x.difference ?? 0)
-  );
+  discrepancies.sort((x, y) => {
+    const dx = x.difference === null ? -1 : Math.abs(x.difference);
+    const dy = y.difference === null ? -1 : Math.abs(y.difference);
+    return dy - dx;
+  });
 
   const granularityNotes = [];
   if (aggA.extraKeyRoles.length > 0) {
@@ -499,37 +694,53 @@ function compareReports(parsedA, parsedB, options = {}) {
     );
   }
 
-  const reportMapping = (parsed, mapping, agg) => ({
-    // "ai" when Gemini picked the columns, "alias" for the built-in
-    // header detection (also the fallback when AI is unavailable).
-    source: mappingSource,
-    keys: mapping.keys,
-    measures: mapping.measures,
-    // Flat header -> role list for display, e.g.
-    // { header: "Shuruaat Stock", role: "opening", kind: "measure" }.
-    detectedColumns: [
-      ...Object.entries(mapping.keys).map(([role, header]) => ({
+  const reportMapping = (parsed, mapping, agg) => {
+    // Every header in file order with its role — known, custom or
+    // ignored — so no column is silently dropped from the output.
+    const byHeader = new Map();
+    for (const [role, header] of Object.entries(mapping.keys)) {
+      byHeader.set(header, { header, role, kind: 'key' });
+    }
+    for (const [role, header] of Object.entries(mapping.measures)) {
+      byHeader.set(header, { header, role, kind: 'measure' });
+    }
+    for (const [role, header] of Object.entries(mapping.custom)) {
+      byHeader.set(header, { header, role, kind: 'custom' });
+    }
+    for (const header of mapping.ignored) {
+      if (!byHeader.has(header)) {
+        byHeader.set(header, { header, role: 'ignore', kind: 'ignored' });
+      }
+    }
+    const detectedColumns = parsed.headers.map((header) => {
+      const entry = byHeader.get(header) || {
         header,
-        role,
-        kind: 'key',
-        ...(mapping.confidence && mapping.confidence[role] != null
-          ? { confidence: mapping.confidence[role] }
+        role: `custom:${customRoleName(header)}`,
+        kind: 'custom',
+      };
+      return {
+        ...entry,
+        ...(mapping.confidence && mapping.confidence[entry.role] != null
+          ? { confidence: mapping.confidence[entry.role] }
           : {}),
-      })),
-      ...Object.entries(mapping.measures).map(([role, header]) => ({
-        header,
-        role,
-        kind: 'measure',
-        ...(mapping.confidence && mapping.confidence[role] != null
-          ? { confidence: mapping.confidence[role] }
-          : {}),
-      })),
-    ],
-    unmappedHeaders: mapping.unmappedHeaders,
-    rowCount: parsed.rows.length,
-    duplicateRows: agg.duplicateRows,
-    skippedRows: agg.skippedRows,
-  });
+      };
+    });
+    return {
+      // "ai" when Gemini picked the columns, "alias" for the built-in
+      // header detection (also the fallback when AI is unavailable).
+      source: mappingSource,
+      keys: mapping.keys,
+      measures: mapping.measures,
+      custom: mapping.custom,
+      ignoredHeaders: mapping.ignored,
+      detectedColumns,
+      unmappedHeaders: mapping.ignored,
+      columnCount: parsed.headers.length,
+      rowCount: parsed.rows.length,
+      duplicateRows: agg.duplicateRows,
+      skippedRows: agg.skippedRows,
+    };
+  };
 
   return {
     summary: {
@@ -541,12 +752,19 @@ function compareReports(parsedA, parsedB, options = {}) {
       totalAbsDifference: Object.fromEntries(
         Object.entries(totalAbsDifference).map(([role, value]) => [role, round2(value)])
       ),
+      // Columns present in only one report, by header name.
+      onlyInA,
+      onlyInB,
     },
     mapping: {
       reportA: reportMapping(parsedA, mappingA, aggA),
       reportB: reportMapping(parsedB, mappingB, aggB),
       commonKeys: commonKeyRoles,
       commonMeasures,
+      commonAttributes,
+      commonCustomColumns: commonCustom,
+      onlyInA,
+      onlyInB,
       granularityNote: granularityNotes.join(' ') || null,
     },
     discrepancies: discrepancies.slice(0, 1000),
@@ -561,6 +779,8 @@ function checkDiscrepancy(csvTextA, csvTextB) {
 
 module.exports = {
   detectColumns,
+  customRoleName,
+  measureLabel,
   parseNumber,
   normalizeHeader,
   compareReports,

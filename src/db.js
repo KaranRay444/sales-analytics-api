@@ -45,4 +45,6 @@ function ensureSchema() {
   return schemaPromise;
 }
 
-module.exports = { pool, query, ensureSchema };
+const isDatabaseConfigured = Boolean(connectionString);
+
+module.exports = { pool, query, ensureSchema, isDatabaseConfigured };
