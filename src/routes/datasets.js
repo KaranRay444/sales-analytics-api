@@ -15,6 +15,9 @@ const {
   MAX_FILE_SIZE,
 } = require('../utils/tableParser');
 
+const { requireAuthForDatasets } = require('../middleware/auth');
+const { sendCsv } = require('../utils/csvExport');
+
 const router = express.Router();
 
 const MAX_ROWS = 10000;
@@ -55,7 +58,7 @@ function datasetSummary(row) {
 
 // POST /api/datasets/upload — multipart form-data, file field "file"
 // (.csv, .xlsx or .xls, max 5 MB). Stores every column and row.
-router.post('/upload', requireDatabase, upload.single('file'), async (req, res) => {
+router.post('/upload', requireDatabase, requireAuthForDatasets, upload.single('file'), async (req, res) => {
   if (!req.file) {
     return res.status(400).json({
       error: 'No file received. Send a .csv, .xlsx or .xls file in the "file" form field.',
@@ -90,8 +93,8 @@ router.post('/upload', requireDatabase, upload.single('file'), async (req, res) 
     client = await pool.connect();
     await client.query('BEGIN');
     const inserted = await client.query(
-      'INSERT INTO datasets (name, columns, row_count) VALUES ($1, $2, $3) RETURNING id, created_at',
-      [name, JSON.stringify(columns), parsed.rows.length]
+      'INSERT INTO datasets (name, columns, row_count, owner_id) VALUES ($1, $2, $3, $4) RETURNING id, created_at',
+      [name, JSON.stringify(columns), parsed.rows.length, req.user ? req.user.id : null]
     );
     const datasetId = inserted.rows[0].id;
 
@@ -134,8 +137,10 @@ router.get('/', requireDatabase, async (req, res) => {
     const result = await query(
       `SELECT id, name, columns, row_count, created_at
        FROM datasets
+       WHERE owner_id IS NULL OR owner_id = $1
        ORDER BY created_at DESC, id DESC
-       LIMIT 50`
+       LIMIT 50`,
+      [req.user ? req.user.id : -1]
     );
     return res.json(result.rows.map(datasetSummary));
   } catch (err) {
@@ -152,8 +157,8 @@ router.get('/:id', requireDatabase, async (req, res) => {
   }
   try {
     const dataset = await query(
-      'SELECT id, name, columns, row_count, created_at FROM datasets WHERE id = $1',
-      [id]
+      'SELECT id, name, columns, row_count, created_at FROM datasets WHERE id = $1 AND (owner_id IS NULL OR owner_id = $2)',
+      [id, req.user ? req.user.id : -1]
     );
     if (dataset.rows.length === 0) {
       return res.status(404).json({ error: `Dataset ${id} not found.` });
@@ -171,6 +176,34 @@ router.get('/:id', requireDatabase, async (req, res) => {
     });
   } catch (err) {
     console.error('Dataset read failed:', err.message);
+    return databaseUnavailable(res);
+  }
+});
+
+// GET /api/datasets/:id/export.csv — download the full dataset as CSV.
+router.get('/:id/export.csv', requireDatabase, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ error: 'Dataset id must be a positive number.' });
+  }
+  try {
+    const dataset = await query(
+      'SELECT id, name, columns FROM datasets WHERE id = $1 AND (owner_id IS NULL OR owner_id = $2)',
+      [id, req.user ? req.user.id : -1]
+    );
+    if (dataset.rows.length === 0) {
+      return res.status(404).json({ error: `Dataset ${id} not found.` });
+    }
+    const rows = await query(
+      'SELECT data FROM dataset_rows WHERE dataset_id = $1 ORDER BY row_number LIMIT 10000',
+      [id]
+    );
+    const headers = (dataset.rows[0].columns || []).map((c) => c.name);
+    const safeName = String(dataset.rows[0].name || `dataset-${id}`).replace(/[^a-zA-Z0-9._-]+/g, '_');
+    return sendCsv(res, safeName.endsWith('.csv') ? safeName : `${safeName}.csv`,
+      headers, rows.rows.map((r) => r.data));
+  } catch (err) {
+    console.error('Dataset export failed:', err.message);
     return databaseUnavailable(res);
   }
 });

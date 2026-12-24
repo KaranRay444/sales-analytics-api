@@ -10,8 +10,39 @@ Built with Node.js, Express and PostgreSQL. No ORM — the SQL is written
 by hand and every query is parameterized.
 
 Live demo: https://sales.karanrajbhar.in — the dashboard and API run on
-Vercel with a Neon PostgreSQL database. Upload `db/sample_sales.csv`
-from the dashboard to see the import and reports with sample data.
+Vercel with a Neon PostgreSQL database. Click **Load sample data** on the
+dashboard for an instant 90-day sample (generic restaurant sales, loaded
+once, idempotent), or upload `db/sample_sales.csv` / your own file.
+
+## What's in the dashboard
+
+- **Overview** — revenue/orders/units/AOV, daily-revenue chart with
+  unusual days marked, revenue-by-category bars, date-range filter and
+  CSV exports (orders, top products, daily revenue).
+- **Auto-insights** — plain-language cards: period trend, top product and
+  category concentration, best day, weekday pattern, and anomaly alerts.
+  Anomalies use weekday-adjusted ratios with an IQR fence plus a robust
+  (median/MAD) z-score, explained in plain words.
+- **Ask your data** — Hinglish or English questions ("top product kaun
+  sa hai?", "trend kaisa hai?"). With `GEMINI_API_KEY` set, Gemini
+  answers from aggregate data only; without it, built-in rules answer
+  common questions from the same numbers and the UI says so.
+- **Import** — validated sales CSV import with per-row rejection reasons.
+- **Discrepancy checker** — compare any two CSV/Excel reports (below),
+  with a CSV download of the mismatches.
+- **Datasets** — save any CSV/Excel with every column kept, preview it,
+  download it back as CSV. Optional sign-in (email + password, JWT)
+  keeps your datasets private to you; the demo works without an account.
+  Set `REQUIRE_AUTH_FOR_DATASETS=true` to require sign-in for dataset
+  saves, and `JWT_SECRET` for sessions that survive restarts.
+
+API additions: `GET /api/daily`, `GET /api/insights`,
+`GET /api/export/{orders,top-products,daily}.csv`,
+`POST /api/sample/load`, `GET /api/sample/status`,
+`POST /api/ask`, `GET /api/ask/status`,
+`POST /api/auth/register|login`, `GET /api/auth/me|status`,
+`GET /api/datasets/:id/export.csv`. Upload/auth/ask endpoints are
+rate-limited per IP.
 
 ## How the import works
 
@@ -181,7 +212,10 @@ npm run dev
 npm test
 ```
 
-The suite covers the CSV parser and validator (including the sample
+The suite (104 tests) covers insights/anomaly detection, the sample
+generator, auth (hashing, JWT, register/login), rate limiting, CSV
+export, Hinglish ask-your-data (rules + fake Gemini provider), the
+CSV parser and validator (including the sample
 file's expected totals), the upload flow (valid import, rejected rows,
 duplicate line items, bad files), the report endpoints (date-range
 validation, pagination, numeric JSON), the import-history endpoints

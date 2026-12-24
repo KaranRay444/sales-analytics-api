@@ -1,673 +1,459 @@
 'use strict';
 
-const state = {
-  from: '',
-  to: '',
-  ordersPage: 1,
-  ordersTotalPages: 1,
-  charts: [],
-};
+const state = { from: '', to: '', ordersPage: 1, ordersTotalPages: 1, lastDiscrepancy: null };
+const $ = (id) => document.getElementById(id);
+const els = {};
+['range-form','from-date','to-date','range-reset','upload-form','file-input','dropzone','dropzone-title',
+ 'upload-button','upload-result','empty-notice','error-notice','kpi-revenue','kpi-orders','kpi-units',
+ 'kpi-aov','top-products-body','imports-body','import-errors','orders-body','orders-prev','orders-next',
+ 'orders-page-info','discrepancy-form','report-a-input','report-b-input','discrepancy-button',
+ 'discrepancy-result','discrepancy-output','discrepancy-mapping','discrepancy-summary',
+ 'discrepancy-note','discrepancy-body','discrepancy-export','dataset-form','dataset-input',
+ 'dataset-button','dataset-result','dataset-output','dataset-meta','dataset-head','dataset-body',
+ 'dataset-list','sample-button','sample-status','insights-grid','trend-chart','category-chart',
+ 'ask-form','ask-input','ask-button','ask-answer','ask-mode','auth-toggle','auth-panel','auth-form',
+ 'auth-name','auth-email','auth-password','auth-register','auth-result','auth-status','toast',
+ 'export-orders','export-products','export-daily'].forEach((id) => { els[id] = $(id); });
 
-const els = {
-  rangeForm: document.getElementById('range-form'),
-  fromDate: document.getElementById('from-date'),
-  toDate: document.getElementById('to-date'),
-  rangeReset: document.getElementById('range-reset'),
-  uploadForm: document.getElementById('upload-form'),
-  fileInput: document.getElementById('file-input'),
-  dropzone: document.getElementById('dropzone'),
-  dropzoneTitle: document.getElementById('dropzone-title'),
-  uploadButton: document.getElementById('upload-button'),
-  uploadResult: document.getElementById('upload-result'),
-  emptyNotice: document.getElementById('empty-notice'),
-  errorNotice: document.getElementById('error-notice'),
-  kpiRevenue: document.getElementById('kpi-revenue'),
-  kpiOrders: document.getElementById('kpi-orders'),
-  kpiUnits: document.getElementById('kpi-units'),
-  kpiAov: document.getElementById('kpi-aov'),
-  topProductsBody: document.getElementById('top-products-body'),
-  importsBody: document.getElementById('imports-body'),
-  importErrors: document.getElementById('import-errors'),
-  ordersBody: document.getElementById('orders-body'),
-  ordersPrev: document.getElementById('orders-prev'),
-  ordersNext: document.getElementById('orders-next'),
-  ordersPageInfo: document.getElementById('orders-page-info'),
-  discrepancyForm: document.getElementById('discrepancy-form'),
-  reportAInput: document.getElementById('report-a-input'),
-  reportBInput: document.getElementById('report-b-input'),
-  discrepancyButton: document.getElementById('discrepancy-button'),
-  discrepancyResult: document.getElementById('discrepancy-result'),
-  discrepancyOutput: document.getElementById('discrepancy-output'),
-  discrepancyMapping: document.getElementById('discrepancy-mapping'),
-  discrepancySummary: document.getElementById('discrepancy-summary'),
-  discrepancyNote: document.getElementById('discrepancy-note'),
-  discrepancyBody: document.getElementById('discrepancy-body'),
-  datasetForm: document.getElementById('dataset-form'),
-  datasetInput: document.getElementById('dataset-input'),
-  datasetButton: document.getElementById('dataset-button'),
-  datasetResult: document.getElementById('dataset-result'),
-  datasetOutput: document.getElementById('dataset-output'),
-  datasetMeta: document.getElementById('dataset-meta'),
-  datasetHead: document.getElementById('dataset-head'),
-  datasetBody: document.getElementById('dataset-body'),
-  datasetList: document.getElementById('dataset-list'),
-};
+const inr = (v) => '₹' + Number(v).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+const inr2 = (v) => '₹' + Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const count = (v) => Number(v).toLocaleString('en-IN');
+const esc = (v) => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+  .replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+const token = () => localStorage.getItem('sa_token') || '';
 
-const CHART_COLORS = ['#2456c8', '#5b8def', '#93b4f5', '#334155', '#64748b', '#a8b6c8'];
-
-function formatCurrency(value) {
-  return '₹' + Number(value).toLocaleString('en-IN', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+function toast(msg) {
+  els.toast.textContent = msg; els.toast.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(() => { els.toast.hidden = true; }, 4200);
 }
-
-function formatCount(value) {
-  return Number(value).toLocaleString('en-IN');
-}
-
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
-}
-
-function rangeQuery() {
-  const params = new URLSearchParams();
-  if (state.from) params.set('from', state.from);
-  if (state.to) params.set('to', state.to);
-  const query = params.toString();
-  return query ? `?${query}` : '';
-}
-
-async function fetchJson(url) {
-  const response = await fetch(url);
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(data.error || `Request failed (${response.status})`);
-  }
+async function fetchJson(url, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (token()) headers.Authorization = `Bearer ${token()}`;
+  const res = await fetch(url, { ...options, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
 }
-
-function renderSummary(summary) {
-  els.kpiRevenue.textContent = formatCurrency(summary.total_revenue);
-  els.kpiOrders.textContent = formatCount(summary.total_orders);
-  els.kpiUnits.textContent = formatCount(summary.total_units);
-  els.kpiAov.textContent = formatCurrency(summary.avg_order_value);
-  els.emptyNotice.hidden = summary.total_orders !== 0;
+const rangeQuery = () => {
+  const p = new URLSearchParams();
+  if (state.from) p.set('from', state.from);
+  if (state.to) p.set('to', state.to);
+  const q = p.toString(); return q ? `?${q}` : '';
+};
+function syncExportLinks() {
+  const q = rangeQuery();
+  els['export-orders'].href = `/api/export/orders.csv${q}`;
+  els['export-products'].href = `/api/export/top-products.csv${q}`;
+  els['export-daily'].href = `/api/export/daily.csv${q}`;
 }
 
-function renderCharts(trend, categories) {
-  state.charts.forEach((chart) => chart.destroy());
-  state.charts = [];
-
-  const monthLabel = (isoDate) =>
-    new Date(`${isoDate}T00:00:00`).toLocaleDateString('en-IN', {
-      month: 'short',
-      year: 'numeric',
-    });
-
-  state.charts.push(
-    new Chart(document.getElementById('trend-chart'), {
-      type: 'bar',
-      data: {
-        labels: trend.map((row) => monthLabel(row.month)),
-        datasets: [
-          {
-            label: 'Revenue',
-            data: trend.map((row) => row.revenue),
-            backgroundColor: CHART_COLORS[0],
-            borderRadius: 4,
-            maxBarThickness: 42,
-          },
-        ],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { display: false },
-          tooltip: {
-            callbacks: { label: (item) => formatCurrency(item.parsed.y) },
-          },
-        },
-        scales: {
-          y: {
-            beginAtZero: true,
-            ticks: {
-              callback: (value) => '₹' + Number(value).toLocaleString('en-IN'),
-            },
-            grid: { color: '#eef1f5' },
-          },
-          x: { grid: { display: false } },
-        },
-      },
-    })
-  );
-
-  state.charts.push(
-    new Chart(document.getElementById('category-chart'), {
-      type: 'doughnut',
-      data: {
-        labels: categories.map((row) => row.category),
-        datasets: [
-          {
-            data: categories.map((row) => row.revenue),
-            backgroundColor: CHART_COLORS,
-            borderWidth: 2,
-            borderColor: '#ffffff',
-          },
-        ],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { position: 'bottom', labels: { boxWidth: 12, padding: 14 } },
-          tooltip: {
-            callbacks: { label: (item) => ` ${formatCurrency(item.parsed)}` },
-          },
-        },
-      },
-    })
-  );
+/* ---------- charts (inline SVG, no external dependency) ---------- */
+function renderDailyChart(daily, anomalies) {
+  const box = els['trend-chart'];
+  if (!daily.length) { box.innerHTML = '<p class="chart-empty">No data yet — load the sample or upload a CSV.</p>'; return; }
+  const W = 720, H = 240, pad = { l: 52, r: 12, t: 14, b: 30 };
+  const max = Math.max(...daily.map((d) => d.revenue)) * 1.12 || 1;
+  const x = (i) => pad.l + (i / Math.max(1, daily.length - 1)) * (W - pad.l - pad.r);
+  const y = (v) => H - pad.b - (v / max) * (H - pad.t - pad.b);
+  const pts = daily.map((d, i) => `${x(i).toFixed(1)},${y(d.revenue).toFixed(1)}`).join(' ');
+  const anomalyDates = new Set((anomalies || []).map((a) => a.date));
+  const dots = daily.map((d, i) => anomalyDates.has(d.date)
+    ? `<circle cx="${x(i)}" cy="${y(d.revenue)}" r="4.5" fill="#b3261e"><title>${esc(d.date)}: ${inr(d.revenue)} (unusual)</title></circle>` : '').join('');
+  const grid = [0, 0.5, 1].map((f) => {
+    const v = max * f / 1.12;
+    return `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" stroke="#eef1f6"/>
+            <text x="${pad.l - 7}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="#5b6b82">${inr(v)}</text>`;
+  }).join('');
+  const label = (i) => `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="#5b6b82">${esc(daily[i].date.slice(5))}</text>`;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${grid}
+    <polygon points="${pad.l},${H - pad.b} ${pts} ${W - pad.r},${H - pad.b}" fill="rgba(36,86,200,.12)"/>
+    <polyline points="${pts}" fill="none" stroke="#2456c8" stroke-width="2.4" stroke-linejoin="round"/>
+    ${dots}${label(0)}${daily.length > 2 ? label(Math.floor(daily.length / 2)) : ''}${label(daily.length - 1)}</svg>`;
+}
+function renderCategories(categories) {
+  const box = els['category-chart'];
+  if (!categories.length) { box.innerHTML = '<p class="bar-empty">No category data yet.</p>'; return; }
+  const max = Math.max(...categories.map((c) => c.revenue)) || 1;
+  box.innerHTML = categories.map((c) => `
+    <div class="bar-row"><span>${esc(c.category)}</span>
+      <span class="bar-track"><span class="bar-fill" style="display:block;width:${Math.max(2, (c.revenue / max) * 100)}%"></span></span>
+      <span class="bar-val">${inr(c.revenue)}</span></div>`).join('');
 }
 
+/* ---------- dashboard ---------- */
+function renderSummary(s) {
+  els['kpi-revenue'].textContent = inr2(s.total_revenue);
+  els['kpi-orders'].textContent = count(s.total_orders);
+  els['kpi-units'].textContent = count(s.total_units);
+  els['kpi-aov'].textContent = inr2(s.avg_order_value);
+  els['empty-notice'].hidden = s.total_orders !== 0;
+}
+function renderInsights(data) {
+  els['insights-grid'].innerHTML = (data.insights || []).map((i) => `
+    <article class="insight ${esc(i.type)}"><h3>${esc(i.title)}</h3><p>${esc(i.detail)}</p></article>`).join('')
+    || '<p class="muted">No insights yet.</p>';
+}
 function renderTopProducts(products) {
-  if (products.length === 0) {
-    els.topProductsBody.innerHTML = '<tr><td colspan="4" class="muted">No data</td></tr>';
-    return;
-  }
-  els.topProductsBody.innerHTML = products
-    .map(
-      (product) => `<tr>
-        <td>${escapeHtml(product.product_name)}<br><span class="muted">${escapeHtml(product.product_sku)}</span></td>
-        <td>${escapeHtml(product.category)}</td>
-        <td class="num">${formatCount(product.units_sold)}</td>
-        <td class="num">${formatCurrency(product.revenue)}</td>
-      </tr>`
-    )
-    .join('');
+  els['top-products-body'].innerHTML = products.length ? products.map((p) => `<tr>
+    <td>${esc(p.product_name)}<br><span class="muted">${esc(p.product_sku)}</span></td>
+    <td>${esc(p.category)}</td><td class="num">${count(p.units_sold)}</td>
+    <td class="num">${inr2(p.revenue)}</td></tr>`).join('')
+    : '<tr><td colspan="4" class="muted">No data</td></tr>';
 }
-
 function renderImports(imports) {
-  if (imports.length === 0) {
-    els.importsBody.innerHTML = '<tr><td colspan="4" class="muted">No imports yet</td></tr>';
-    return;
-  }
-  els.importsBody.innerHTML = imports
-    .map(
-      (batch) => `<tr>
-        <td>${escapeHtml(batch.file_name)}<br>
-          <span class="muted">${new Date(batch.created_at).toLocaleString('en-IN')}</span></td>
-        <td class="num">${formatCount(batch.inserted_rows)}</td>
-        <td class="num">${formatCount(batch.rejected_rows)}</td>
-        <td class="num">${
-          batch.rejected_rows > 0
-            ? `<button type="button" class="btn-link" data-errors-for="${batch.id}">View errors</button>`
-            : ''
-        }</td>
-      </tr>`
-    )
-    .join('');
-
-  els.importsBody.querySelectorAll('[data-errors-for]').forEach((button) => {
-    button.addEventListener('click', () => showImportErrors(button.dataset.errorsFor));
-  });
+  els['imports-body'].innerHTML = imports.length ? imports.map((b) => `<tr>
+    <td>${esc(b.file_name)}<br><span class="muted">${new Date(b.created_at).toLocaleString('en-IN')}</span></td>
+    <td class="num">${count(b.inserted_rows)}</td><td class="num">${count(b.rejected_rows)}</td>
+    <td class="num">${b.rejected_rows > 0 ? `<button type="button" class="btn-link" data-errors-for="${b.id}">View errors</button>` : ''}</td></tr>`).join('')
+    : '<tr><td colspan="4" class="muted">No imports yet</td></tr>';
+  els['imports-body'].querySelectorAll('[data-errors-for]').forEach((btn) =>
+    btn.addEventListener('click', () => showImportErrors(btn.dataset.errorsFor)));
 }
-
 async function showImportErrors(batchId) {
-  els.importErrors.innerHTML = '<p class="muted">Loading errors…</p>';
+  els['import-errors'].innerHTML = '<p class="muted">Loading errors…</p>';
   try {
     const data = await fetchJson(`/api/imports/${batchId}/errors`);
-    if (data.errors.length === 0) {
-      els.importErrors.innerHTML = '';
-      return;
-    }
-    els.importErrors.innerHTML =
-      `<h3>Rejected rows in import #${escapeHtml(data.batch_id)}</h3><ul>` +
-      data.errors
-        .map(
-          (error) =>
-            `<li>Row ${escapeHtml(error.row_number)}: ${escapeHtml(error.error_message)}</li>`
-        )
-        .join('') +
-      '</ul>';
-  } catch (err) {
-    els.importErrors.innerHTML = `<p class="muted">${escapeHtml(err.message)}</p>`;
-  }
+    els['import-errors'].innerHTML = data.errors.length
+      ? `<h3>Rejected rows in import #${esc(data.batch_id)}</h3><ul>${data.errors.map((e) =>
+          `<li>Row ${esc(e.row_number)}: ${esc(e.error_message)}</li>`).join('')}</ul>` : '';
+  } catch (err) { els['import-errors'].innerHTML = `<p class="muted">${esc(err.message)}</p>`; }
 }
-
 function renderOrders(result) {
-  state.ordersPage = result.page;
-  state.ordersTotalPages = result.total_pages;
-  els.ordersPageInfo.textContent =
-    result.total === 0 ? '' : `Page ${result.page} of ${result.total_pages}`;
-  els.ordersPrev.disabled = result.page <= 1;
-  els.ordersNext.disabled = result.page >= result.total_pages;
-
-  if (result.data.length === 0) {
-    els.ordersBody.innerHTML = '<tr><td colspan="8" class="muted">No data</td></tr>';
-    return;
-  }
-  els.ordersBody.innerHTML = result.data
-    .map(
-      (order) => `<tr>
-        <td>${escapeHtml(order.external_order_id)}</td>
-        <td>${escapeHtml(String(order.order_date).slice(0, 10))}</td>
-        <td>${escapeHtml(order.customer_name)}${
-          order.city ? `<br><span class="muted">${escapeHtml(order.city)}</span>` : ''
-        }</td>
-        <td>${escapeHtml(order.product_name)}</td>
-        <td class="num">${formatCount(order.quantity)}</td>
-        <td class="num">${formatCurrency(order.unit_price)}</td>
-        <td class="num">${Number(order.discount_percent)}%</td>
-        <td class="num">${formatCurrency(order.revenue)}</td>
-      </tr>`
-    )
-    .join('');
+  state.ordersPage = result.page; state.ordersTotalPages = result.total_pages;
+  els['orders-page-info'].textContent = result.total === 0 ? '' : `Page ${result.page} of ${result.total_pages}`;
+  els['orders-prev'].disabled = result.page <= 1;
+  els['orders-next'].disabled = result.page >= result.total_pages;
+  els['orders-body'].innerHTML = result.data.length ? result.data.map((o) => `<tr>
+    <td>${esc(o.external_order_id)}</td><td>${esc(String(o.order_date).slice(0, 10))}</td>
+    <td>${esc(o.customer_name)}${o.city ? `<br><span class="muted">${esc(o.city)}</span>` : ''}</td>
+    <td>${esc(o.product_name)}</td><td class="num">${count(o.quantity)}</td>
+    <td class="num">${inr2(o.revenue)}</td></tr>`).join('')
+    : '<tr><td colspan="6" class="muted">No data</td></tr>';
 }
-
 async function loadOrders() {
-  const params = new URLSearchParams({ page: state.ordersPage, limit: 10 });
-  if (state.from) params.set('from', state.from);
-  if (state.to) params.set('to', state.to);
-  renderOrders(await fetchJson(`/api/orders?${params}`));
+  const p = new URLSearchParams({ page: state.ordersPage, limit: 10 });
+  if (state.from) p.set('from', state.from);
+  if (state.to) p.set('to', state.to);
+  renderOrders(await fetchJson(`/api/orders?${p}`));
 }
-
 async function loadDashboard() {
-  els.errorNotice.hidden = true;
+  els['error-notice'].hidden = true;
+  syncExportLinks();
   try {
-    const query = rangeQuery();
-    const [summary, trend, categories, topProducts, imports] = await Promise.all([
-      fetchJson(`/api/summary${query}`),
-      fetchJson(`/api/trend${query}`),
-      fetchJson(`/api/category-revenue${query}`),
-      fetchJson(`/api/top-products${query}`),
-      fetchJson('/api/imports'),
+    const q = rangeQuery();
+    const [summary, daily, categories, topProducts, imports, insights] = await Promise.all([
+      fetchJson(`/api/summary${q}`), fetchJson(`/api/daily${q}`),
+      fetchJson(`/api/category-revenue${q}`), fetchJson(`/api/top-products${q}`),
+      fetchJson('/api/imports'), fetchJson(`/api/insights${q}`),
     ]);
     renderSummary(summary);
-    renderCharts(trend, categories);
+    renderDailyChart(daily, insights.anomalies);
+    renderCategories(categories);
+    renderInsights(insights);
     renderTopProducts(topProducts);
     renderImports(imports);
     await loadOrders();
   } catch (err) {
-    els.errorNotice.textContent =
-      `Could not load reports: ${err.message}. Check that the server and database are running.`;
-    els.errorNotice.hidden = false;
+    els['error-notice'].textContent = `Could not load reports: ${err.message}. Check that the server and database are running.`;
+    els['error-notice'].hidden = false;
   }
 }
 
-// ---------- Upload ----------
-
-function setSelectedFile(file) {
-  if (!file) {
-    els.dropzoneTitle.textContent = 'Choose a CSV file or drop it here';
-    els.uploadButton.disabled = true;
-    return;
-  }
-  els.dropzoneTitle.textContent = file.name;
-  els.uploadButton.disabled = false;
-}
-
-els.fileInput.addEventListener('change', () => setSelectedFile(els.fileInput.files[0]));
-
-['dragenter', 'dragover'].forEach((eventName) =>
-  els.dropzone.addEventListener(eventName, (event) => {
-    event.preventDefault();
-    els.dropzone.classList.add('drag-over');
-  })
-);
-['dragleave', 'drop'].forEach((eventName) =>
-  els.dropzone.addEventListener(eventName, (event) => {
-    event.preventDefault();
-    els.dropzone.classList.remove('drag-over');
-  })
-);
-els.dropzone.addEventListener('drop', (event) => {
-  const file = event.dataTransfer.files[0];
-  if (file) {
-    els.fileInput.files = event.dataTransfer.files;
-    setSelectedFile(file);
-  }
-});
-
-els.uploadForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const file = els.fileInput.files[0];
-  if (!file) return;
-
-  els.uploadButton.disabled = true;
-  els.uploadButton.textContent = 'Uploading…';
-  els.uploadResult.className = 'upload-result';
-  els.uploadResult.textContent = '';
-
+/* ---------- sample ---------- */
+els['sample-button'].addEventListener('click', async () => {
+  els['sample-button'].disabled = true;
+  els['sample-button'].textContent = 'Loading sample…';
   try {
-    const formData = new FormData();
-    formData.append('file', file);
-    const response = await fetch('/api/upload', { method: 'POST', body: formData });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || `Upload failed (${response.status})`);
-
-    els.uploadResult.classList.add('success');
-    els.uploadResult.textContent =
-      `Imported ${data.inserted_rows} of ${data.total_rows} rows` +
-      (data.rejected_rows > 0
-        ? `; ${data.rejected_rows} rejected — see Recent imports for reasons.`
-        : '.');
-    els.fileInput.value = '';
-    setSelectedFile(null);
+    const data = await fetchJson('/api/sample/load', { method: 'POST' });
+    els['sample-status'].textContent = data.message;
+    toast(data.message);
     state.ordersPage = 1;
     await loadDashboard();
   } catch (err) {
-    els.uploadResult.classList.add('error');
-    els.uploadResult.textContent = err.message;
+    els['sample-status'].textContent = err.message;
   } finally {
-    els.uploadButton.textContent = 'Upload';
-    els.uploadButton.disabled = !els.fileInput.files[0];
+    els['sample-button'].disabled = false;
+    els['sample-button'].textContent = 'Load sample data';
   }
 });
+fetchJson('/api/sample/status').then((s) => {
+  if (s.loaded) els['sample-status'].textContent = `Sample data loaded (${count(s.sampleOrders)} orders).`;
+}).catch(() => {});
 
-// ---------- Date range and pagination ----------
-
-els.rangeForm.addEventListener('submit', (event) => {
-  event.preventDefault();
-  state.from = els.fromDate.value;
-  state.to = els.toDate.value;
-  state.ordersPage = 1;
-  loadDashboard();
-});
-
-els.rangeReset.addEventListener('click', () => {
-  els.fromDate.value = '';
-  els.toDate.value = '';
-  state.from = '';
-  state.to = '';
-  state.ordersPage = 1;
-  loadDashboard();
-});
-
-els.ordersPrev.addEventListener('click', () => {
-  if (state.ordersPage > 1) {
-    state.ordersPage--;
-    loadOrders().catch(() => {});
-  }
-});
-
-els.ordersNext.addEventListener('click', () => {
-  if (state.ordersPage < state.ordersTotalPages) {
-    state.ordersPage++;
-    loadOrders().catch(() => {});
-  }
-});
-
-// ---------- Report discrepancy checker ----------
-
-function formatMeasure(value) {
-  if (value === null || value === undefined) return '—';
-  return Number(value).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+/* ---------- ask ---------- */
+fetchJson('/api/ask/status').then((s) => {
+  els['ask-mode'].textContent = s.aiConfigured ? 'AI answers on' : 'Built-in answers (AI not configured)';
+  els['ask-mode'].title = s.note;
+}).catch(() => { els['ask-mode'].textContent = ''; });
+async function ask(question) {
+  if (!question) return;
+  els['ask-button'].disabled = true;
+  els['ask-answer'].hidden = false;
+  els['ask-answer'].textContent = 'Soch raha hu…';
+  try {
+    const data = await fetchJson('/api/ask', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question }),
+    });
+    els['ask-answer'].innerHTML = `${esc(data.answer)}<span class="src">${data.source === 'ai'
+      ? 'Answered by AI from your aggregate data.'
+      : 'Answered by built-in rules from your data (set GEMINI_API_KEY for free-form AI answers).'}</span>`;
+  } catch (err) {
+    els['ask-answer'].textContent = err.message;
+  } finally { els['ask-button'].disabled = false; }
 }
+els['ask-form'].addEventListener('submit', (e) => { e.preventDefault(); ask(els['ask-input'].value.trim()); });
+document.querySelectorAll('.chip').forEach((chip) => chip.addEventListener('click', () => {
+  els['ask-input'].value = chip.dataset.q; ask(chip.dataset.q);
+}));
 
-function keyLabel(key) {
-  return Object.values(key).join(' · ');
+/* ---------- auth ---------- */
+function renderAuth(user) {
+  els['auth-status'].textContent = user ? `Hi, ${user.name}` : '';
+  els['auth-toggle'].textContent = user ? 'Sign out' : 'Sign in';
 }
+fetchJson('/api/auth/status').then((s) => renderAuth(s.user)).catch(() => {});
+els['auth-toggle'].addEventListener('click', () => {
+  if (token()) {
+    localStorage.removeItem('sa_token'); renderAuth(null); toast('Signed out.');
+    loadDatasets(); return;
+  }
+  els['auth-panel'].hidden = !els['auth-panel'].hidden;
+});
+async function authRequest(path) {
+  els['auth-result'].className = 'upload-result'; els['auth-result'].textContent = '';
+  try {
+    const data = await fetchJson(path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: els['auth-name'].value.trim(),
+        email: els['auth-email'].value.trim(),
+        password: els['auth-password'].value,
+      }),
+    });
+    localStorage.setItem('sa_token', data.token);
+    renderAuth(data.user);
+    els['auth-panel'].hidden = true;
+    toast(`Welcome, ${data.user.name}. Your saved datasets are now private to you.`);
+    loadDatasets();
+  } catch (err) {
+    els['auth-result'].classList.add('error'); els['auth-result'].textContent = err.message;
+  }
+}
+els['auth-form'].addEventListener('submit', (e) => { e.preventDefault(); authRequest('/api/auth/login'); });
+els['auth-register'].addEventListener('click', () => authRequest('/api/auth/register'));
 
+/* ---------- upload ---------- */
+function setSelectedFile(file) {
+  els['dropzone-title'].textContent = file ? file.name : 'Choose a CSV file or drop it here';
+  els['upload-button'].disabled = !file;
+}
+els['file-input'].addEventListener('change', () => setSelectedFile(els['file-input'].files[0]));
+['dragenter', 'dragover'].forEach((n) => els.dropzone.addEventListener(n, (e) => {
+  e.preventDefault(); els.dropzone.classList.add('drag-over');
+}));
+['dragleave', 'drop'].forEach((n) => els.dropzone.addEventListener(n, (e) => {
+  e.preventDefault(); els.dropzone.classList.remove('drag-over');
+}));
+els.dropzone.addEventListener('drop', (e) => {
+  if (e.dataTransfer.files[0]) { els['file-input'].files = e.dataTransfer.files; setSelectedFile(e.dataTransfer.files[0]); }
+});
+els['upload-form'].addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const file = els['file-input'].files[0]; if (!file) return;
+  els['upload-button'].disabled = true; els['upload-button'].textContent = 'Uploading…';
+  els['upload-result'].className = 'upload-result'; els['upload-result'].textContent = '';
+  try {
+    const formData = new FormData(); formData.append('file', file);
+    const data = await fetchJson('/api/upload', { method: 'POST', body: formData });
+    els['upload-result'].classList.add('success');
+    els['upload-result'].textContent = `Imported ${data.inserted_rows} of ${data.total_rows} rows`
+      + (data.rejected_rows > 0 ? `; ${data.rejected_rows} rejected — see Recent imports for reasons.` : '.');
+    els['file-input'].value = ''; setSelectedFile(null);
+    state.ordersPage = 1; await loadDashboard();
+  } catch (err) {
+    els['upload-result'].classList.add('error'); els['upload-result'].textContent = err.message;
+  } finally {
+    els['upload-button'].textContent = 'Upload';
+    els['upload-button'].disabled = !els['file-input'].files[0];
+  }
+});
+
+/* ---------- range + pagination ---------- */
+els['range-form'].addEventListener('submit', (e) => {
+  e.preventDefault();
+  state.from = els['from-date'].value; state.to = els['to-date'].value;
+  state.ordersPage = 1; loadDashboard();
+});
+els['range-reset'].addEventListener('click', () => {
+  els['from-date'].value = ''; els['to-date'].value = '';
+  state.from = ''; state.to = ''; state.ordersPage = 1; loadDashboard();
+});
+els['orders-prev'].addEventListener('click', () => {
+  if (state.ordersPage > 1) { state.ordersPage--; loadOrders().catch(() => {}); }
+});
+els['orders-next'].addEventListener('click', () => {
+  if (state.ordersPage < state.ordersTotalPages) { state.ordersPage++; loadOrders().catch(() => {}); }
+});
+
+/* ---------- discrepancy ---------- */
+const fmtMeasure = (v) => (v === null || v === undefined ? '—'
+  : Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 }));
+const keyLabel = (key) => Object.values(key).join(' · ');
 function breakdownHtml(breakdown) {
   if (!breakdown) return '';
-  const source = breakdown.source === 'reportB' ? 'Report B' : 'Report A';
-  const rows = breakdown.rows
-    .map((row) => {
-      const measures = Object.entries(row.measures)
-        .map(([role, value]) => `${role.replace(/^custom:/, '')} ${formatMeasure(value)}`)
-        .join(', ');
-      return `${escapeHtml(keyLabel(row.key))}: ${escapeHtml(measures)}`;
-    })
-    .join('<br>');
-  return `<span class="breakdown">${source} breakdown:<br>${rows}</span>`;
+  const rows = breakdown.rows.map((row) => {
+    const measures = Object.entries(row.measures)
+      .map(([role, v]) => `${role.replace(/^custom:/, '')} ${fmtMeasure(v)}`).join(', ');
+    return `${esc(keyLabel(row.key))}: ${esc(measures)}`;
+  }).join('<br>');
+  return `<span class="breakdown">${breakdown.source === 'reportB' ? 'Report B' : 'Report A'} breakdown:<br>${rows}</span>`;
 }
-
-function mappingLine(label, reportMapping) {
-  if (!reportMapping) return '';
-  const columns = (reportMapping.detectedColumns || [])
-    .map((col) => `${col.header} → ${col.role.replace(/^custom:/, '')}`)
-    .join(', ');
-  if (!columns) return '';
-  const how =
-    reportMapping.source === 'ai'
-      ? 'auto-detected by AI'
-      : 'auto-detected';
-  return `<p><strong>${label}</strong> columns ${how}: ${escapeHtml(columns)}</p>`;
+function mappingLine(label, m) {
+  if (!m) return '';
+  const cols = (m.detectedColumns || []).map((c) => `${c.header} → ${c.role.replace(/^custom:/, '')}`).join(', ');
+  return cols ? `<p><strong>${label}</strong> columns ${m.source === 'ai' ? 'auto-detected by AI' : 'auto-detected'}: ${esc(cols)}</p>` : '';
 }
-
 function renderDiscrepancy(data) {
+  state.lastDiscrepancy = data;
   const { summary, mapping, discrepancies } = data;
-  const onlyLine = (label, columns) =>
-    columns && columns.length > 0
-      ? `<p><strong>${label}</strong> only: ${escapeHtml(
-          columns.map((col) => col.header).join(', ')
-        )}</p>`
-      : '';
-  els.discrepancyMapping.innerHTML =
-    mappingLine('Report A', mapping.reportA) +
-    mappingLine('Report B', mapping.reportB) +
-    onlyLine('In Report A', summary.onlyInA || mapping.onlyInA) +
-    onlyLine('In Report B', summary.onlyInB || mapping.onlyInB);
-  const stats = [
-    ['Matched', summary.matchedKeys],
-    ['Mismatched', summary.mismatchedKeys],
-    ['Missing in A', summary.missingInA],
-    ['Missing in B', summary.missingInB],
-  ];
-  els.discrepancySummary.innerHTML = stats
-    .map(
-      ([label, value]) => `<div class="discrepancy-stat">
-        <span class="kpi-label">${label}</span>
-        <span class="kpi-value">${formatCount(value)}</span>
-      </div>`
-    )
-    .join('');
-
+  const only = (label, cols) => (cols && cols.length
+    ? `<p><strong>${label}</strong> only: ${esc(cols.map((c) => c.header).join(', '))}</p>` : '');
+  els['discrepancy-mapping'].innerHTML = mappingLine('Report A', mapping.reportA)
+    + mappingLine('Report B', mapping.reportB)
+    + only('In Report A', summary.onlyInA || mapping.onlyInA)
+    + only('In Report B', summary.onlyInB || mapping.onlyInB);
+  els['discrepancy-summary'].innerHTML = [['Matched', summary.matchedKeys], ['Mismatched', summary.mismatchedKeys],
+    ['Missing in A', summary.missingInA], ['Missing in B', summary.missingInB]]
+    .map(([label, v]) => `<div class="discrepancy-stat"><span class="kpi-label">${label}</span><span class="kpi-value">${count(v)}</span></div>`).join('');
   const totalDiff = Object.entries(summary.totalAbsDifference)
-    .map(([role, value]) => `${role.replace(/^custom:/, '')} ${formatMeasure(value)}`)
-    .join(', ');
-  els.discrepancyNote.textContent = [
-    mapping.granularityNote,
-        `Compared on ${mapping.commonKeys.join(' + ')}; measures: ${mapping.commonMeasures
-      .map((role) => role.replace(/^custom:/, ''))
-      .join(', ')}${(mapping.commonAttributes || []).length ? `; text columns: ${mapping.commonAttributes.map((role) => role.replace(/^custom:/, '')).join(', ')}` : ''}.`,
+    .map(([role, v]) => `${role.replace(/^custom:/, '')} ${fmtMeasure(v)}`).join(', ');
+  els['discrepancy-note'].textContent = [mapping.granularityNote,
+    `Compared on ${mapping.commonKeys.join(' + ')}; measures: ${mapping.commonMeasures.map((r) => r.replace(/^custom:/, '')).join(', ')}.`,
     totalDiff ? `Total absolute difference: ${totalDiff}.` : '',
-    data.truncated ? 'Showing the first 1000 discrepancy rows.' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-
-  if (discrepancies.length === 0) {
-    els.discrepancyBody.innerHTML =
-      '<tr><td colspan="6" class="muted">No discrepancies — both reports agree.</td></tr>';
-  } else {
-    els.discrepancyBody.innerHTML = discrepancies
-      .map(
-        (row) => `<tr>
-          <td>${escapeHtml(keyLabel(row.key))}</td>
-          <td>${escapeHtml(row.measureLabel)}</td>
-          <td class="num">${escapeHtml(
-            typeof row.valueA === 'number' ? formatMeasure(row.valueA) : row.valueA ?? '—'
-          )}</td>
-          <td class="num">${escapeHtml(
-            typeof row.valueB === 'number' ? formatMeasure(row.valueB) : row.valueB ?? '—'
-          )}</td>
-          <td class="num">${formatMeasure(row.difference)}${
-            row.percentDifference !== null && row.percentDifference !== undefined
-              ? `<br><span class="muted">${formatMeasure(row.percentDifference)}%</span>`
-              : ''
-          }</td>
-          <td>${escapeHtml(row.reason)}${breakdownHtml(row.breakdown)}</td>
-        </tr>`
-      )
-      .join('');
-  }
-  els.discrepancyOutput.hidden = false;
+    data.truncated ? 'Showing the first 1000 discrepancy rows.' : ''].filter(Boolean).join(' ');
+  els['discrepancy-body'].innerHTML = discrepancies.length ? discrepancies.map((row) => `<tr>
+    <td>${esc(keyLabel(row.key))}</td><td>${esc(row.measureLabel)}</td>
+    <td class="num">${esc(typeof row.valueA === 'number' ? fmtMeasure(row.valueA) : row.valueA ?? '—')}</td>
+    <td class="num">${esc(typeof row.valueB === 'number' ? fmtMeasure(row.valueB) : row.valueB ?? '—')}</td>
+    <td class="num">${fmtMeasure(row.difference)}${row.percentDifference != null
+      ? `<br><span class="muted">${fmtMeasure(row.percentDifference)}%</span>` : ''}</td>
+    <td>${esc(row.reason)}${breakdownHtml(row.breakdown)}</td></tr>`).join('')
+    : '<tr><td colspan="6" class="muted">No discrepancies — both reports agree.</td></tr>';
+  els['discrepancy-output'].hidden = false;
+  els['discrepancy-export'].hidden = discrepancies.length === 0;
 }
-
+els['discrepancy-export'].addEventListener('click', () => {
+  const rows = state.lastDiscrepancy?.discrepancies || [];
+  const cell = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
+  const csv = ['key,measure,report_a,report_b,difference,percent_difference,likely_reason',
+    ...rows.map((r) => [keyLabel(r.key), r.measureLabel, r.valueA, r.valueB, r.difference,
+      r.percentDifference, r.reason].map(cell).join(','))].join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = 'discrepancies.csv'; a.click(); URL.revokeObjectURL(a.href);
+});
 function updateDiscrepancyButton() {
-  els.discrepancyButton.disabled =
-    !els.reportAInput.files[0] || !els.reportBInput.files[0];
+  els['discrepancy-button'].disabled = !els['report-a-input'].files[0] || !els['report-b-input'].files[0];
 }
-els.reportAInput.addEventListener('change', updateDiscrepancyButton);
-els.reportBInput.addEventListener('change', updateDiscrepancyButton);
-
-els.discrepancyForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const fileA = els.reportAInput.files[0];
-  const fileB = els.reportBInput.files[0];
+els['report-a-input'].addEventListener('change', updateDiscrepancyButton);
+els['report-b-input'].addEventListener('change', updateDiscrepancyButton);
+els['discrepancy-form'].addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fileA = els['report-a-input'].files[0]; const fileB = els['report-b-input'].files[0];
   if (!fileA || !fileB) return;
-
-  els.discrepancyButton.disabled = true;
-  els.discrepancyButton.textContent = 'Checking…';
-  els.discrepancyResult.className = 'upload-result';
-  els.discrepancyResult.textContent = '';
-  els.discrepancyOutput.hidden = true;
-
+  els['discrepancy-button'].disabled = true; els['discrepancy-button'].textContent = 'Checking…';
+  els['discrepancy-result'].className = 'upload-result'; els['discrepancy-result'].textContent = '';
+  els['discrepancy-output'].hidden = true;
   try {
     const formData = new FormData();
-    formData.append('reportA', fileA);
-    formData.append('reportB', fileB);
-    const response = await fetch('/api/discrepancy/check', {
-      method: 'POST',
-      body: formData,
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || `Check failed (${response.status})`);
-
+    formData.append('reportA', fileA); formData.append('reportB', fileB);
+    const data = await fetchJson('/api/discrepancy/check', { method: 'POST', body: formData });
     renderDiscrepancy(data);
-    els.discrepancyResult.classList.add('success');
-    els.discrepancyResult.textContent =
-      data.summary.discrepancyRows === 0
-        ? 'Both reports agree — no discrepancies found.'
-        : `Found ${data.summary.discrepancyRows} discrepancy row(s).`;
+    els['discrepancy-result'].classList.add('success');
+    els['discrepancy-result'].textContent = data.summary.discrepancyRows === 0
+      ? 'Both reports agree — no discrepancies found.'
+      : `Found ${data.summary.discrepancyRows} discrepancy row(s).`;
   } catch (err) {
-    els.discrepancyResult.classList.add('error');
-    els.discrepancyResult.textContent = err.message;
+    els['discrepancy-result'].classList.add('error');
+    els['discrepancy-result'].textContent = err.message;
   } finally {
-    els.discrepancyButton.textContent = 'Check discrepancy';
+    els['discrepancy-button'].textContent = 'Check discrepancy';
     updateDiscrepancyButton();
   }
 });
 
-
-// ---------- Generic datasets (any CSV / Excel, all columns) ----------
-
+/* ---------- datasets ---------- */
 function renderDatasetPreview(dataset) {
   const columns = dataset.columns || [];
-  els.datasetMeta.textContent =
-    `${dataset.name} — ${formatCount(dataset.row_count)} row(s), ` +
-    `${columns.length} column(s): ` +
-    columns.map((col) => `${col.name} (${col.type})`).join(', ') +
-    (dataset.preview.length < dataset.row_count
-      ? `. Showing first ${dataset.preview.length} rows.`
-      : '.');
-  els.datasetHead.innerHTML =
-    '<tr>' +
-    columns.map((col) => `<th>${escapeHtml(col.name)}</th>`).join('') +
-    '</tr>';
-  els.datasetBody.innerHTML =
-    dataset.preview.length === 0
-      ? `<tr><td colspan="${columns.length}" class="muted">No rows</td></tr>`
-      : dataset.preview
-          .map(
-            (row) =>
-              '<tr>' +
-              columns
-                .map((col) => `<td>${escapeHtml(row[col.name] ?? '')}</td>`)
-                .join('') +
-              '</tr>'
-          )
-          .join('');
-  els.datasetOutput.hidden = false;
+  els['dataset-meta'].innerHTML = `${esc(dataset.name)} — ${count(dataset.row_count)} row(s), `
+    + `${columns.length} column(s): ${esc(columns.map((c) => `${c.name} (${c.type})`).join(', '))}`
+    + (dataset.preview.length < dataset.row_count ? `. Showing first ${dataset.preview.length} rows.` : '.')
+    + ` <button type="button" class="btn-link" data-export-id="${dataset.id}">Download full CSV</button>`;
+  els['dataset-head'].innerHTML = `<tr>${columns.map((c) => `<th>${esc(c.name)}</th>`).join('')}</tr>`;
+  els['dataset-body'].innerHTML = dataset.preview.length ? dataset.preview.map((row) =>
+    `<tr>${columns.map((c) => `<td>${esc(row[c.name] ?? '')}</td>`).join('')}</tr>`).join('')
+    : `<tr><td colspan="${columns.length}" class="muted">No rows</td></tr>`;
+  els['dataset-output'].hidden = false;
 }
-
 async function loadDatasets() {
   try {
     const datasets = await fetchJson('/api/datasets');
-    if (datasets.length === 0) {
-      els.datasetList.innerHTML = '<p class="muted">No datasets saved yet.</p>';
-      return;
-    }
-    els.datasetList.innerHTML =
-      '<h3 class="dataset-list-heading">Recent datasets</h3><ul class="dataset-list">' +
-      datasets
-        .map(
-          (dataset) => `<li>
-            <button type="button" class="btn-link" data-dataset-id="${dataset.id}">
-              ${escapeHtml(dataset.name)}
-            </button>
-            <span class="muted">${formatCount(dataset.row_count)} rows · ${
-              (dataset.columns || []).length
-            } columns · ${new Date(dataset.created_at).toLocaleString('en-IN')}</span>
-          </li>`
-        )
-        .join('') +
-      '</ul>';
-    els.datasetList.querySelectorAll('[data-dataset-id]').forEach((button) => {
-      button.addEventListener('click', async () => {
-        try {
-          renderDatasetPreview(
-            await fetchJson(`/api/datasets/${button.dataset.datasetId}`)
-          );
-        } catch (err) {
-          els.datasetResult.className = 'upload-result error';
-          els.datasetResult.textContent = err.message;
+    els['dataset-list'].innerHTML = datasets.length
+      ? `<h3 class="dataset-list-heading">Recent datasets</h3><ul class="dataset-list">${datasets.map((d) => `<li>
+          <button type="button" class="btn-link" data-dataset-id="${d.id}">${esc(d.name)}</button>
+          <span class="muted">${count(d.row_count)} rows · ${(d.columns || []).length} columns · ${new Date(d.created_at).toLocaleString('en-IN')}</span>
+          <button type="button" class="btn-link" data-export-id="${d.id}">CSV</button></li>`).join('')}</ul>`
+      : '<p class="muted">No datasets saved yet.</p>';
+    els['dataset-list'].querySelectorAll('[data-dataset-id]').forEach((btn) =>
+      btn.addEventListener('click', async () => {
+        try { renderDatasetPreview(await fetchJson(`/api/datasets/${btn.dataset.datasetId}`)); }
+        catch (err) {
+          els['dataset-result'].className = 'upload-result error';
+          els['dataset-result'].textContent = err.message;
         }
-      });
-    });
+      }));
   } catch {
-    els.datasetList.innerHTML =
-      '<p class="muted">Saved datasets could not be loaded (database unavailable).</p>';
+    els['dataset-list'].innerHTML = '<p class="muted">Saved datasets could not be loaded (database unavailable).</p>';
   }
 }
-
-els.datasetInput.addEventListener('change', () => {
-  els.datasetButton.disabled = !els.datasetInput.files[0];
+els['dataset-input'].addEventListener('change', () => {
+  els['dataset-button'].disabled = !els['dataset-input'].files[0];
 });
-
-els.datasetForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const file = els.datasetInput.files[0];
-  if (!file) return;
-
-  els.datasetButton.disabled = true;
-  els.datasetButton.textContent = 'Saving…';
-  els.datasetResult.className = 'upload-result';
-  els.datasetResult.textContent = '';
-
+els['dataset-form'].addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const file = els['dataset-input'].files[0]; if (!file) return;
+  els['dataset-button'].disabled = true; els['dataset-button'].textContent = 'Saving…';
+  els['dataset-result'].className = 'upload-result'; els['dataset-result'].textContent = '';
   try {
-    const formData = new FormData();
-    formData.append('file', file);
-    const response = await fetch('/api/datasets/upload', {
-      method: 'POST',
-      body: formData,
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || `Upload failed (${response.status})`);
-
+    const formData = new FormData(); formData.append('file', file);
+    const data = await fetchJson('/api/datasets/upload', { method: 'POST', body: formData });
     renderDatasetPreview(data);
-    els.datasetResult.classList.add('success');
-    els.datasetResult.textContent =
-      `Saved ${data.name}: ${formatCount(data.row_count)} rows, ` +
-      `${data.columns.length} columns — all columns kept.`;
-    els.datasetInput.value = '';
+    els['dataset-result'].classList.add('success');
+    els['dataset-result'].textContent = `Saved ${data.name}: ${count(data.row_count)} rows, ${data.columns.length} columns — all columns kept.`;
+    els['dataset-input'].value = '';
     await loadDatasets();
   } catch (err) {
-    els.datasetResult.classList.add('error');
-    els.datasetResult.textContent = err.message;
+    els['dataset-result'].classList.add('error'); els['dataset-result'].textContent = err.message;
   } finally {
-    els.datasetButton.textContent = 'Save dataset';
-    els.datasetButton.disabled = !els.datasetInput.files[0];
+    els['dataset-button'].textContent = 'Save dataset';
+    els['dataset-button'].disabled = !els['dataset-input'].files[0];
   }
 });
 
+document.addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-export-id]');
+  if (!btn) return;
+  try {
+    const res = await fetch(`/api/datasets/${btn.dataset.exportId}/export.csv`,
+      { headers: token() ? { Authorization: `Bearer ${token()}` } : {} });
+    if (!res.ok) throw new Error(`Export failed (${res.status})`);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(await res.blob());
+    a.download = `dataset-${btn.dataset.exportId}.csv`; a.click();
+    URL.revokeObjectURL(a.href);
+  } catch (err) { toast(err.message); }
+});
 
 loadDashboard();
 loadDatasets();

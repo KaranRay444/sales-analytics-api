@@ -6,11 +6,29 @@ const analyticsRouter = require('./routes/analytics');
 const importsRouter = require('./routes/imports');
 const discrepancyRouter = require('./routes/discrepancy');
 const datasetsRouter = require('./routes/datasets');
+const authRouter = require('./routes/auth');
+const insightsRouter = require('./routes/insights');
+const sampleRouter = require('./routes/sample');
+const askRouter = require('./routes/ask');
 const errorHandler = require('./middleware/errorHandler');
+const rateLimit = require('./middleware/rateLimit');
+const { optionalAuth } = require('./middleware/auth');
 
 const app = express();
 
-app.use(express.json());
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+app.use((req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'same-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  });
+  next();
+});
+app.use(express.json({ limit: '100kb' }));
+app.use(optionalAuth);
 
 // On serverless hosts there is no separate migration step, so the schema
 // is created on the first request. ensureSchema caches its promise, which
@@ -35,10 +53,24 @@ app.get('/health', async (req, res) => {
   }
 });
 
-app.use('/api/upload', uploadRouter);
+const apiLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 600 });
+const uploadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, max: 60,
+  message: 'Too many uploads. Please wait a few minutes and try again.',
+});
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, max: 40,
+  message: 'Too many sign-in attempts. Please wait a few minutes and try again.',
+});
+app.use('/api', apiLimiter);
+app.use('/api/auth', authLimiter, authRouter);
+app.use('/api/upload', uploadLimiter, uploadRouter);
 app.use('/api/imports', importsRouter);
-app.use('/api/discrepancy', discrepancyRouter);
+app.use('/api/discrepancy', uploadLimiter, discrepancyRouter);
 app.use('/api/datasets', datasetsRouter);
+app.use('/api/sample', uploadLimiter, sampleRouter);
+app.use('/api/ask', rateLimit({ windowMs: 15 * 60 * 1000, max: 60 }), askRouter);
+app.use('/api', insightsRouter);
 app.use('/api', analyticsRouter);
 
 app.use('/api', (req, res) => {

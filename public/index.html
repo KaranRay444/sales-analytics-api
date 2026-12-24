@@ -3,45 +3,120 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sales Analytics</title>
+  <title>Sales Analytics — import, insights &amp; report checker</title>
+  <meta name="description" content="Upload sales CSV/Excel, see revenue insights and anomalies, ask questions in Hinglish, and compare two reports for discrepancies.">
   <link rel="stylesheet" href="styles.css">
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
   <header class="topbar">
     <div class="wrap topbar-inner">
-      <div>
-        <h1>Sales Analytics</h1>
-        <p class="subtitle">CSV import and sales reporting</p>
+      <a class="brand" href="#overview" aria-label="Sales Analytics home">
+        <span class="brand-mark" aria-hidden="true">▦</span>
+        <span><strong>Sales Analytics</strong><small>Import · Insights · Discrepancy checker</small></span>
+      </a>
+      <nav class="main-nav" aria-label="Sections">
+        <a href="#overview">Overview</a><a href="#insights">Insights</a><a href="#ask">Ask</a>
+        <a href="#import">Import</a><a href="#discrepancy">Discrepancy</a><a href="#datasets">Datasets</a>
+      </nav>
+      <div class="auth-area">
+        <span id="auth-status" class="muted"></span>
+        <button type="button" class="btn btn-secondary" id="auth-toggle">Sign in</button>
       </div>
-      <form id="range-form" class="range-form">
-        <label>
-          From
-          <input type="date" id="from-date">
-        </label>
-        <label>
-          To
-          <input type="date" id="to-date">
-        </label>
-        <button type="submit" class="btn btn-secondary">Apply</button>
-        <button type="button" id="range-reset" class="btn btn-ghost">Reset</button>
+    </div>
+    <div class="wrap auth-panel" id="auth-panel" hidden>
+      <form id="auth-form" class="auth-form">
+        <input type="text" id="auth-name" placeholder="Name (new account only)" autocomplete="name">
+        <input type="email" id="auth-email" placeholder="Email" autocomplete="email" required>
+        <input type="password" id="auth-password" placeholder="Password (8+ characters)" autocomplete="current-password" required>
+        <button type="submit" class="btn btn-primary" id="auth-login">Sign in</button>
+        <button type="button" class="btn btn-ghost" id="auth-register">Create account</button>
+        <span class="muted auth-note">Optional — the demo and sample work without an account. Signing in keeps your saved datasets private to you.</span>
       </form>
+      <p class="upload-result" id="auth-result" role="status"></p>
     </div>
   </header>
 
   <main class="wrap">
-    <section class="card upload-card" aria-labelledby="upload-heading">
-      <div class="upload-copy">
-        <h2 id="upload-heading">Import sales data</h2>
-        <p>
-          Upload a CSV file with the columns
-          <code>order_id, order_date, customer_id, product_sku, quantity, unit_price</code>
-          (plus optional customer, product, category, discount and status fields).
-          Rows that fail validation are reported back with the reason instead of
-          failing the whole file.
-        </p>
+    <section class="hero" id="overview">
+      <div class="hero-copy">
+        <h1>Your sales, explained.</h1>
+        <p>Upload a sales CSV or Excel file and get revenue, top products, unusual-day
+           alerts and plain-language insights — or compare two reports to find where
+           they disagree. New here? Load 90 days of sample restaurant sales in one click.</p>
+        <div class="hero-actions">
+          <button type="button" class="btn btn-primary btn-lg" id="sample-button">Load sample data</button>
+          <a class="btn btn-secondary btn-lg" href="#import">Upload your file</a>
+          <span class="muted" id="sample-status" role="status"></span>
+        </div>
       </div>
+      <form id="range-form" class="range-form card">
+        <h2>Date range</h2>
+        <label>From <input type="date" id="from-date"></label>
+        <label>To <input type="date" id="to-date"></label>
+        <div class="range-actions">
+          <button type="submit" class="btn btn-primary">Apply</button>
+          <button type="button" id="range-reset" class="btn btn-ghost">All time</button>
+        </div>
+        <div class="export-links">
+          <span class="muted">Export CSV:</span>
+          <a id="export-orders" href="/api/export/orders.csv">Orders</a>
+          <a id="export-products" href="/api/export/top-products.csv">Top products</a>
+          <a id="export-daily" href="/api/export/daily.csv">Daily revenue</a>
+        </div>
+      </form>
+    </section>
+
+    <p class="notice" id="empty-notice" hidden>No sales data yet — click
+      <strong>Load sample data</strong> above for an instant 90-day demo, or upload your own CSV below.</p>
+    <p class="notice notice-error" id="error-notice" hidden></p>
+
+    <section class="kpi-grid" aria-label="Key figures">
+      <div class="card kpi"><span class="kpi-label">Total revenue</span><span class="kpi-value" id="kpi-revenue">—</span><span class="kpi-sub">completed orders only</span></div>
+      <div class="card kpi"><span class="kpi-label">Orders</span><span class="kpi-value" id="kpi-orders">—</span><span class="kpi-sub" id="kpi-orders-sub"></span></div>
+      <div class="card kpi"><span class="kpi-label">Units sold</span><span class="kpi-value" id="kpi-units">—</span><span class="kpi-sub"></span></div>
+      <div class="card kpi"><span class="kpi-label">Average order value</span><span class="kpi-value" id="kpi-aov">—</span><span class="kpi-sub"></span></div>
+    </section>
+
+    <section class="chart-grid">
+      <div class="card">
+        <div class="card-header"><h2>Daily revenue</h2><span class="muted chart-note">red dots = unusual days</span></div>
+        <div id="trend-chart" class="svg-chart" role="img" aria-label="Daily revenue chart"></div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h2>Revenue by category</h2></div>
+        <div id="category-chart" class="bar-list"></div>
+      </div>
+    </section>
+
+    <section class="card" id="insights">
+      <div class="card-header"><h2>Auto-insights</h2>
+        <span class="muted">trend · concentration · best day · weekday pattern · anomalies (IQR + z-score)</span></div>
+      <div id="insights-grid" class="insights-grid"><p class="muted">Loading insights…</p></div>
+    </section>
+
+    <section class="card" id="ask">
+      <div class="card-header"><h2>Ask your data</h2><span class="badge" id="ask-mode">checking…</span></div>
+      <p class="muted">Hinglish ya English — jaise “top product kaun sa hai?”, “trend kaisa hai?”, “koi unusual din?”</p>
+      <form id="ask-form" class="ask-form">
+        <input type="text" id="ask-input" maxlength="500" placeholder="Apna sawaal likho… e.g. sabse zyada bikne wala product?" aria-label="Your question">
+        <button type="submit" class="btn btn-primary" id="ask-button">Ask</button>
+      </form>
+      <div class="ask-chips">
+        <button type="button" class="chip" data-q="Total revenue kitna hai?">Total revenue?</button>
+        <button type="button" class="chip" data-q="Top product kaun sa hai?">Top product?</button>
+        <button type="button" class="chip" data-q="Trend kaisa hai, growth ho rahi hai?">Trend?</button>
+        <button type="button" class="chip" data-q="Koi unusual din tha?">Unusual days?</button>
+        <button type="button" class="chip" data-q="Sabse best din kaun sa tha?">Best day?</button>
+      </div>
+      <div id="ask-answer" class="ask-answer" hidden></div>
+    </section>
+
+    <section class="card" id="import">
+      <h2>Import sales data</h2>
+      <p class="muted">CSV with <code>order_id, order_date, customer_id, product_sku, quantity, unit_price</code>
+        (optional: customer, city, product name, category, discount, status). Invalid rows are
+        reported with reasons instead of failing the whole file. Max 5 MB.</p>
       <form id="upload-form" class="upload-form">
         <label class="dropzone" id="dropzone">
           <input type="file" id="file-input" accept=".csv" hidden>
@@ -51,202 +126,81 @@
         <button type="submit" class="btn btn-primary" id="upload-button" disabled>Upload</button>
       </form>
       <p class="upload-result" id="upload-result" role="status"></p>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Recent imports</th><th class="num">Inserted</th><th class="num">Rejected</th><th></th></tr></thead>
+        <tbody id="imports-body"><tr><td colspan="4" class="muted">No imports yet</td></tr></tbody>
+      </table></div>
+      <div id="import-errors"></div>
     </section>
 
-    <section class="card upload-card" aria-labelledby="discrepancy-heading">
-      <div class="upload-copy">
-        <h2 id="discrepancy-heading">Report discrepancy checker</h2>
-        <p>
-          Upload any two reports (CSV or Excel) and compare them —
-          for example a raw-material-wise opening/closing report
-          against a restaurant-wise opening/closing report. Every
-          column is kept and compared: column names are
-          auto-detected — custom or Hinglish headers work too —
-          unknown columns are compared as custom columns, and
-          columns present in only one report are listed by name.
-          The finer report is added up to the common level.
-          Mismatches are listed with a likely reason. Nothing is
-          stored.
-        </p>
-      </div>
-      <form id="discrepancy-form" class="discrepancy-form">
-        <label class="file-field">
-          <span>Report A</span>
-          <input type="file" id="report-a-input" accept=".csv,.xlsx,.xls">
-        </label>
-        <label class="file-field">
-          <span>Report B</span>
-          <input type="file" id="report-b-input" accept=".csv,.xlsx,.xls">
-        </label>
-        <button type="submit" class="btn btn-primary" id="discrepancy-button" disabled>
-          Check discrepancy
-        </button>
+    <section class="card" id="discrepancy">
+      <h2>Report discrepancy checker</h2>
+      <p class="muted">Upload any two reports (CSV or Excel) — e.g. raw-material-wise opening/closing
+        vs restaurant-wise opening/closing. Every column is kept and compared; custom or Hinglish
+        headers are auto-detected, the finer report is added up to the common level, and mismatches
+        come with a likely reason. Nothing is stored.</p>
+      <form id="discrepancy-form" class="file-form">
+        <label class="file-field"><span>Report A</span><input type="file" id="report-a-input" accept=".csv,.xlsx,.xls"></label>
+        <label class="file-field"><span>Report B</span><input type="file" id="report-b-input" accept=".csv,.xlsx,.xls"></label>
+        <button type="submit" class="btn btn-primary" id="discrepancy-button" disabled>Check discrepancy</button>
+        <button type="button" class="btn btn-secondary" id="discrepancy-export" hidden>Download CSV</button>
       </form>
       <p class="upload-result" id="discrepancy-result" role="status"></p>
       <div id="discrepancy-output" hidden>
         <div class="discrepancy-mapping" id="discrepancy-mapping"></div>
         <div class="discrepancy-summary" id="discrepancy-summary"></div>
-        <p class="muted discrepancy-note" id="discrepancy-note"></p>
-        <div class="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Key</th>
-                <th>Measure</th>
-                <th class="num">Report A</th>
-                <th class="num">Report B</th>
-                <th class="num">Difference</th>
-                <th>Likely reason</th>
-              </tr>
-            </thead>
-            <tbody id="discrepancy-body"></tbody>
-          </table>
-        </div>
+        <p class="muted" id="discrepancy-note"></p>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Key</th><th>Measure</th><th class="num">Report A</th><th class="num">Report B</th><th class="num">Difference</th><th>Likely reason</th></tr></thead>
+          <tbody id="discrepancy-body"></tbody>
+        </table></div>
       </div>
     </section>
 
-
-    <section class="card upload-card" aria-labelledby="dataset-heading">
-      <div class="upload-copy">
-        <h2 id="dataset-heading">Upload any CSV / Excel</h2>
-        <p>
-          Upload any spreadsheet — whatever columns it has, all of
-          them are saved as a dataset with a type detected per
-          column. Nothing is dropped because a column name is
-          unknown. Maximum size 5 MB, 10,000 rows, 200 columns.
-        </p>
-      </div>
-      <form id="dataset-form" class="discrepancy-form">
-        <label class="file-field">
-          <span>CSV / Excel file</span>
-          <input type="file" id="dataset-input" accept=".csv,.xlsx,.xls">
-        </label>
-        <button type="submit" class="btn btn-primary" id="dataset-button" disabled>
-          Save dataset
-        </button>
+    <section class="card" id="datasets">
+      <h2>Datasets — upload any CSV / Excel</h2>
+      <p class="muted">Any spreadsheet, whatever columns it has: all columns are saved with a detected
+        type per column. Max 5 MB, 10,000 rows, 200 columns. Signed-in users' datasets stay private.</p>
+      <form id="dataset-form" class="file-form">
+        <label class="file-field"><span>CSV / Excel file</span><input type="file" id="dataset-input" accept=".csv,.xlsx,.xls"></label>
+        <button type="submit" class="btn btn-primary" id="dataset-button" disabled>Save dataset</button>
       </form>
       <p class="upload-result" id="dataset-result" role="status"></p>
       <div id="dataset-output" hidden>
-        <p class="muted discrepancy-note" id="dataset-meta"></p>
-        <div class="table-scroll">
-          <table>
-            <thead id="dataset-head"></thead>
-            <tbody id="dataset-body"></tbody>
-          </table>
-        </div>
+        <p class="muted" id="dataset-meta"></p>
+        <div class="table-scroll"><table><thead id="dataset-head"></thead><tbody id="dataset-body"></tbody></table></div>
       </div>
       <div id="dataset-list"></div>
-    </section>
-
-    <p class="notice" id="empty-notice" hidden>
-      No sales data yet. Upload a CSV file above and the reports will appear here.
-    </p>
-    <p class="notice notice-error" id="error-notice" hidden></p>
-
-    <section class="kpi-grid" aria-label="Key figures">
-      <div class="card kpi">
-        <span class="kpi-label">Total revenue</span>
-        <span class="kpi-value" id="kpi-revenue">—</span>
-      </div>
-      <div class="card kpi">
-        <span class="kpi-label">Orders</span>
-        <span class="kpi-value" id="kpi-orders">—</span>
-      </div>
-      <div class="card kpi">
-        <span class="kpi-label">Units sold</span>
-        <span class="kpi-value" id="kpi-units">—</span>
-      </div>
-      <div class="card kpi">
-        <span class="kpi-label">Average order value</span>
-        <span class="kpi-value" id="kpi-aov">—</span>
-      </div>
-    </section>
-
-    <section class="chart-grid">
-      <div class="card">
-        <h2>Monthly revenue</h2>
-        <div class="chart-box"><canvas id="trend-chart"></canvas></div>
-      </div>
-      <div class="card">
-        <h2>Revenue by category</h2>
-        <div class="chart-box"><canvas id="category-chart"></canvas></div>
-      </div>
     </section>
 
     <section class="table-grid">
       <div class="card">
         <h2>Top products</h2>
-        <div class="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Product</th>
-                <th>Category</th>
-                <th class="num">Units</th>
-                <th class="num">Revenue</th>
-              </tr>
-            </thead>
-            <tbody id="top-products-body">
-              <tr><td colspan="4" class="muted">No data</td></tr>
-            </tbody>
-          </table>
-        </div>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Product</th><th>Category</th><th class="num">Units</th><th class="num">Revenue</th></tr></thead>
+          <tbody id="top-products-body"><tr><td colspan="4" class="muted">No data</td></tr></tbody>
+        </table></div>
       </div>
-
       <div class="card">
-        <h2>Recent imports</h2>
-        <div class="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>File</th>
-                <th class="num">Inserted</th>
-                <th class="num">Rejected</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody id="imports-body">
-              <tr><td colspan="4" class="muted">No imports yet</td></tr>
-            </tbody>
-          </table>
+        <div class="card-header"><h2>Orders</h2>
+          <div class="pagination">
+            <button type="button" class="btn btn-ghost" id="orders-prev">Previous</button>
+            <span id="orders-page-info" class="muted"></span>
+            <button type="button" class="btn btn-ghost" id="orders-next">Next</button>
+          </div>
         </div>
-        <div id="import-errors"></div>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="card-header">
-        <h2>Orders</h2>
-        <div class="pagination">
-          <button type="button" class="btn btn-ghost" id="orders-prev">Previous</button>
-          <span id="orders-page-info" class="muted"></span>
-          <button type="button" class="btn btn-ghost" id="orders-next">Next</button>
-        </div>
-      </div>
-      <div class="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>Order</th>
-              <th>Date</th>
-              <th>Customer</th>
-              <th>Product</th>
-              <th class="num">Qty</th>
-              <th class="num">Unit price</th>
-              <th class="num">Discount</th>
-              <th class="num">Revenue</th>
-            </tr>
-          </thead>
-          <tbody id="orders-body">
-            <tr><td colspan="8" class="muted">No data</td></tr>
-          </tbody>
-        </table>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Product</th><th class="num">Qty</th><th class="num">Revenue</th></tr></thead>
+          <tbody id="orders-body"><tr><td colspan="6" class="muted">No data</td></tr></tbody>
+        </table></div>
       </div>
     </section>
 
     <footer class="footer">
-      <p>Revenue counts completed orders only. Cancelled and returned orders are stored but excluded from reports.</p>
+      <p>Revenue counts completed orders only. Cancelled and returned orders are stored but excluded
+         from reports. API docs and setup are in the project README.</p>
     </footer>
   </main>
+  <div id="toast" class="toast" role="status" hidden></div>
 </body>
 </html>

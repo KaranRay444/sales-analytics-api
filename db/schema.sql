@@ -136,4 +136,15 @@ JOIN products p       ON p.id = oi.product_id
 JOIN categories cat   ON cat.id = p.category_id
 WHERE o.status = 'completed';
 
+-- Accounts (optional sign-in; demo/sample flows work without one).
+CREATE TABLE IF NOT EXISTS users (
+    id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    email         TEXT NOT NULL UNIQUE,
+    name          TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE datasets ADD COLUMN IF NOT EXISTS owner_id BIGINT REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE import_batches ADD COLUMN IF NOT EXISTS owner_id BIGINT REFERENCES users(id) ON DELETE SET NULL;
+
 COMMIT;
