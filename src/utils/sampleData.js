@@ -64,7 +64,7 @@ function generateSampleRows({ days = 90, today = new Date() } = {}) {
       const picked = new Set();
       for (let l = 0; l < lines; l++) {
         let idx = Math.floor(rand() * MENU.length);
-        if (picked.has(idx)) idx = (idx + 1) % MENU.length;
+        while (picked.has(idx)) idx = (idx + 1) % MENU.length;
         picked.add(idx);
         const [sku, name, category, price] = MENU[idx];
         rows.push({
