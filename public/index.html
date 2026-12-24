@@ -59,10 +59,11 @@
         <p>
           Upload any two reports and compare them — for example a
           raw-material-wise opening/closing report against a
-          restaurant-wise opening/closing report. Column names do not
-          need to match exactly, and the finer report is added up to the
-          common level. Mismatches are listed with a likely reason.
-          Nothing is stored.
+          restaurant-wise opening/closing report. Column names are
+          auto-detected — custom or Hinglish headers work too — and
+          the finer report is added up to the common level.
+          Mismatches are listed with a likely reason. Nothing is
+          stored.
         </p>
       </div>
       <form id="discrepancy-form" class="discrepancy-form">
@@ -80,6 +81,7 @@
       </form>
       <p class="upload-result" id="discrepancy-result" role="status"></p>
       <div id="discrepancy-output" hidden>
+        <div class="discrepancy-mapping" id="discrepancy-mapping"></div>
         <div class="discrepancy-summary" id="discrepancy-summary"></div>
         <p class="muted discrepancy-note" id="discrepancy-note"></p>
         <div class="table-scroll">

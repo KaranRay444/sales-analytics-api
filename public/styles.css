@@ -336,6 +336,21 @@ input[type="date"]:focus-visible {
   padding: 10px 22px;
 }
 
+.discrepancy-mapping {
+  margin-bottom: 10px;
+  font-size: 13.5px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.discrepancy-mapping p {
+  margin: 0 0 4px;
+}
+
+.discrepancy-mapping:empty {
+  display: none;
+}
+
 .discrepancy-summary {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

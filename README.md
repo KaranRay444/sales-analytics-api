@@ -71,12 +71,23 @@ The classic case is stock reports: one file is raw-material-wise
 opening/closing, the other is restaurant-wise opening/closing for the
 same materials. The checker handles that directly:
 
-- Column roles are detected from header names, so the files do not
-  need identical headers. Key columns: item / raw material / product /
-  SKU, restaurant / outlet / branch, date. Measure columns: opening,
-  closing, purchase / inward, consumption / usage, wastage,
-  quantity / qty, amount / total. Matching is case, space and
-  underscore insensitive.
+- Column names are auto-detected, so the files do not need identical
+  headers — custom or Hinglish names ("Samaan", "Shuruaat Stock",
+  "Dukaan", "Bacha Hua") work too. When `GEMINI_API_KEY` is set, the
+  checker asks Gemini to map each header to a role first; only the
+  headers and up to 5 sample rows per file are sent to the AI, never
+  the full report, and the reply is validated strictly (headers must
+  exist, roles from a fixed list, no duplicate role in a file) before
+  it is used. If AI detection is unavailable or fails for any reason,
+  the checker falls back silently to built-in header detection
+  (aliases such as item / raw material / SKU, restaurant / outlet /
+  branch, opening, closing, purchase / inward, consumption / usage,
+  wastage, quantity / qty, amount / total; case, space and underscore
+  insensitive). The response and dashboard show the detected mapping
+  per file and whether AI or built-in detection picked it
+  (`mapping.reportA.source`: `"ai"` or `"alias"`). Roles: key columns
+  item, restaurant, date; measure columns opening, closing, purchase,
+  consumption, wastage, quantity, amount.
 - If one report is finer than the other (restaurant + item vs item
   only), it is added up to the common key level for the comparison,
   and the restaurant-wise breakdown is returned for mismatched items
@@ -149,7 +160,8 @@ file's expected totals), the upload flow (valid import, rejected rows,
 duplicate line items, bad files), the report endpoints (date-range
 validation, pagination, numeric JSON), the import-history endpoints
 and the discrepancy checker (alias headers, granularity aggregation,
-duplicates, missing keys, reason logic and the route).
+duplicates, missing keys, reason logic, the route, and AI column
+detection with mocked Gemini responses including fallback paths).
 Database access is mocked in route tests, so no database is needed to
 run them. CI runs the same suite on every push.
 
@@ -161,6 +173,12 @@ the first deploy, run `db/schema.sql` against the production database
 once. The service reads `PORT` and `DATABASE_URL` from the environment;
 hosted databases that require SSL work when the connection string
 contains `sslmode=require` or `PGSSL=true` is set.
+
+Optional, for AI column detection in the discrepancy checker:
+`GEMINI_API_KEY` (server-only; set it in the deployment environment,
+never commit it) and `GEMINI_MODEL` (defaults to
+`gemini-4-hydrogen`). Without a key the checker uses built-in header
+detection only.
 
 ## Project structure
 
@@ -177,6 +195,7 @@ src/
   utils/
     csvValidator.js    CSV parser and row validation
     discrepancy.js     column detection, aggregation, reason logic
+    aiColumnMapping.js Gemini column detection with alias fallback
   middleware/
     errorHandler.js    central error responses
 public/                dashboard (HTML, CSS, vanilla JS, Chart.js)

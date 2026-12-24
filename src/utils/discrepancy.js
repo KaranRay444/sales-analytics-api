@@ -8,9 +8,11 @@
 // mismatched items so the user can see which restaurant the
 // difference sits in.
 //
-// Column roles are detected from header names (aliases, case/space/
-// underscore insensitive), so the two files do not need identical
-// headers. Reasons are plain-language possibilities, not certainties.
+// Column roles are detected from header names, so the two files do
+// not need identical headers. When GEMINI_API_KEY is set the route
+// asks Gemini to map the columns first (custom/Hinglish names too,
+// see aiColumnMapping.js); the built-in alias detection below is the
+// fallback. Reasons are plain-language possibilities, not certainties.
 
 const { parseCsv } = require('./csvValidator');
 
@@ -365,12 +367,17 @@ function duplicateNote(groupA, groupB) {
 
 /**
  * Compare two parsed reports ({ headers, rows } from parseCsv).
- * Throws an Error with statusCode 400 when the files share no key
- * column or no measure column.
+ * `options.mappings` may carry pre-detected column mappings
+ * ({ mappingA, mappingB, source }) from AI column detection; without
+ * it the built-in alias detection is used. Throws an Error with
+ * statusCode 400 when the files share no key column or no measure
+ * column.
  */
-function compareReports(parsedA, parsedB) {
-  const mappingA = detectColumns(parsedA.headers);
-  const mappingB = detectColumns(parsedB.headers);
+function compareReports(parsedA, parsedB, options = {}) {
+  const provided = options.mappings || null;
+  const mappingA = provided ? provided.mappingA : detectColumns(parsedA.headers);
+  const mappingB = provided ? provided.mappingB : detectColumns(parsedB.headers);
+  const mappingSource = provided ? provided.source || 'ai' : 'alias';
 
   const commonKeyRoles = Object.keys(mappingA.keys).filter(
     (role) => mappingB.keys[role]
@@ -493,8 +500,31 @@ function compareReports(parsedA, parsedB) {
   }
 
   const reportMapping = (parsed, mapping, agg) => ({
+    // "ai" when Gemini picked the columns, "alias" for the built-in
+    // header detection (also the fallback when AI is unavailable).
+    source: mappingSource,
     keys: mapping.keys,
     measures: mapping.measures,
+    // Flat header -> role list for display, e.g.
+    // { header: "Shuruaat Stock", role: "opening", kind: "measure" }.
+    detectedColumns: [
+      ...Object.entries(mapping.keys).map(([role, header]) => ({
+        header,
+        role,
+        kind: 'key',
+        ...(mapping.confidence && mapping.confidence[role] != null
+          ? { confidence: mapping.confidence[role] }
+          : {}),
+      })),
+      ...Object.entries(mapping.measures).map(([role, header]) => ({
+        header,
+        role,
+        kind: 'measure',
+        ...(mapping.confidence && mapping.confidence[role] != null
+          ? { confidence: mapping.confidence[role] }
+          : {}),
+      })),
+    ],
     unmappedHeaders: mapping.unmappedHeaders,
     rowCount: parsed.rows.length,
     duplicateRows: agg.duplicateRows,

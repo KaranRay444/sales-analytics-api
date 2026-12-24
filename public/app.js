@@ -38,6 +38,7 @@ const els = {
   discrepancyButton: document.getElementById('discrepancy-button'),
   discrepancyResult: document.getElementById('discrepancy-result'),
   discrepancyOutput: document.getElementById('discrepancy-output'),
+  discrepancyMapping: document.getElementById('discrepancy-mapping'),
   discrepancySummary: document.getElementById('discrepancy-summary'),
   discrepancyNote: document.getElementById('discrepancy-note'),
   discrepancyBody: document.getElementById('discrepancy-body'),
@@ -418,8 +419,24 @@ function breakdownHtml(breakdown) {
   return `<span class="breakdown">${source} breakdown:<br>${rows}</span>`;
 }
 
+function mappingLine(label, reportMapping) {
+  if (!reportMapping) return '';
+  const columns = (reportMapping.detectedColumns || [])
+    .map((col) => `${col.header} → ${col.role}`)
+    .join(', ');
+  if (!columns) return '';
+  const how =
+    reportMapping.source === 'ai'
+      ? 'auto-detected by AI'
+      : 'auto-detected';
+  return `<p><strong>${label}</strong> columns ${how}: ${escapeHtml(columns)}</p>`;
+}
+
 function renderDiscrepancy(data) {
   const { summary, mapping, discrepancies } = data;
+  els.discrepancyMapping.innerHTML =
+    mappingLine('Report A', mapping.reportA) +
+    mappingLine('Report B', mapping.reportB);
   const stats = [
     ['Matched', summary.matchedKeys],
     ['Mismatched', summary.mismatchedKeys],
