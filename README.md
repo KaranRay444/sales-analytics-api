@@ -28,6 +28,9 @@ once, idempotent), or upload `db/sample_sales.csv` / your own file.
   answers from aggregate data only; without it, built-in rules answer
   common questions from the same numbers and the UI says so.
 - **Import** — validated sales CSV import with per-row rejection reasons.
+  Column names are matched automatically (below); when a required column
+  cannot be matched, the dashboard shows a mapping step instead of
+  rejecting the file.
 - **Discrepancy checker** — compare any two CSV/Excel reports (below),
   with a CSV download of the mismatches.
 - **Datasets** — save any CSV/Excel with every column kept, preview it,
@@ -47,8 +50,19 @@ rate-limited per IP.
 ## How the import works
 
 1. A CSV file is uploaded to `POST /api/upload`.
-2. The header row is checked for the required columns. If any are
-   missing, the upload is rejected with the list of missing columns.
+2. The header row is matched to the required fields by name or alias
+   (case, space and underscore insensitive): `Bill No`, `Bill Date`,
+   `Customer Code`, `Item Code`, `Qty` and `Rate` import exactly like
+   `order_id`, `order_date`, `customer_id`, `product_sku`, `quantity`
+   and `unit_price`. Common value shapes are normalized on the way in —
+   `03/10/2026` and `3-Oct-2026` dates, `₹1,200.50` prices, `10%`
+   discounts, `Delivered` status. If a required field still cannot be
+   matched, the upload returns `400` with
+   `code: "column_mapping_required"`, the file's headers and the
+   mapping detected so far; the dashboard shows a mapping step and
+   resubmits the same file with a `mapping` form field (JSON:
+   canonical field to column name), which is validated before use.
+   The successful response includes the `column_mapping` that was used.
 3. Each row is validated (required fields, date format, positive
    quantity, price and discount ranges, known order status).
 4. Valid rows are written into normalized tables — `categories`,
@@ -69,7 +83,7 @@ All responses are JSON. Report endpoints accept optional `from` and
 | Method | Route | Description |
 | --- | --- | --- |
 | `GET` | `/health` | Service and database status |
-| `POST` | `/api/upload` | Upload a CSV file (multipart form-data, field name `file`, max 5 MB) |
+| `POST` | `/api/upload` | Upload a CSV file (multipart form-data, field name `file`, max 5 MB; optional `mapping` JSON field when column names cannot be auto-detected) |
 | `GET` | `/api/summary` | Total revenue, orders, units sold, average order value |
 | `GET` | `/api/trend` | Revenue and order count grouped by month |
 | `GET` | `/api/top-products?limit=5` | Products ranked by revenue |
@@ -167,6 +181,11 @@ of pretending the upload was saved.
 
 ## CSV format
 
+Column names do not have to match the table below exactly — known
+aliases (`Bill No`, `Qty`, `Rate`, `Item Code`, and similar) are
+detected automatically, and anything else can be mapped in the
+dashboard's mapping step. The canonical names are:
+
 Required columns:
 
 | Column | Notes |
@@ -212,7 +231,7 @@ npm run dev
 npm test
 ```
 
-The suite (104 tests) covers insights/anomaly detection, the sample
+The suite (118 tests) covers insights/anomaly detection, the sample
 generator, auth (hashing, JWT, register/login), rate limiting, CSV
 export, Hinglish ask-your-data (rules + fake Gemini provider), the
 CSV parser and validator (including the sample
@@ -258,6 +277,7 @@ src/
     datasets.js        generic any-CSV/Excel dataset upload
   utils/
     csvValidator.js    CSV parser and row validation
+    columnMapping.js   header alias detection and mapping validation
     discrepancy.js     column detection, aggregation, reason logic
     aiColumnMapping.js Gemini column detection with alias fallback
     tableParser.js     shared CSV/Excel parsing, all columns kept
@@ -272,7 +292,5 @@ tests/                 Jest + Supertest suites
 
 ## Roadmap
 
-- JWT authentication for the upload and import-history endpoints
-- CSV export of filtered orders
-- Request logging and rate limiting
 - OpenAPI description of the API
+- Dashboard screenshot in this README

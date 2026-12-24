@@ -31,10 +31,10 @@ a{color:var(--accent)}
 .auth-panel{padding-bottom:14px}
 .auth-form{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
 .auth-note{flex-basis:100%;font-size:13px}
-input[type=email],input[type=password],input[type=text],input[type=date]{
+input[type=email],input[type=password],input[type=text],input[type=date],select{
   font:inherit;font-size:14px;color:var(--text);background:#fff;border:1px solid var(--border);
   border-radius:9px;padding:8px 11px}
-input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 
 /* buttons */
 .btn{font:inherit;font-size:14px;font-weight:600;border-radius:9px;padding:8px 16px;cursor:pointer;
@@ -110,6 +110,13 @@ input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(-
 .file-form{align-items:flex-end}
 .upload-result{margin:11px 0 0;font-size:14px;min-height:0}
 .upload-result.success{color:var(--success);font-weight:600}
+.column-mapping{margin-top:14px;border:1px solid var(--border);border-radius:11px;padding:16px 18px;background:#fbfcfe}
+.column-mapping h3{margin:0 0 4px}
+.column-mapping .muted{font-size:13.5px;margin:0 0 12px}
+.mapping-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin-bottom:12px}
+.mapping-field{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600;color:var(--muted)}
+.mapping-field select{width:100%}
+.mapping-missing span{color:var(--danger)}
 .upload-result.error{color:var(--danger);font-weight:600}
 .table-grid{display:grid;grid-template-columns:1fr 1.35fr;gap:18px;align-items:start}
 .table-scroll{overflow-x:auto;margin-top:10px}

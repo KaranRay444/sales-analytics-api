@@ -114,9 +114,11 @@
 
     <section class="card" id="import">
       <h2>Import sales data</h2>
-      <p class="muted">CSV with <code>order_id, order_date, customer_id, product_sku, quantity, unit_price</code>
-        (optional: customer, city, product name, category, discount, status). Invalid rows are
-        reported with reasons instead of failing the whole file. Max 5 MB.</p>
+      <p class="muted">Upload a sales CSV. Column names are matched automatically —
+        <code>Bill No, Bill Date, Customer Code, Item Code, Qty, Rate</code> work just as well as
+        <code>order_id, order_date, customer_id, product_sku, quantity, unit_price</code>.
+        If a required column cannot be matched, you will be asked which column holds it.
+        Invalid rows are reported with reasons instead of failing the whole file. Max 5 MB.</p>
       <form id="upload-form" class="upload-form">
         <label class="dropzone" id="dropzone">
           <input type="file" id="file-input" accept=".csv" hidden>
@@ -126,6 +128,7 @@
         <button type="submit" class="btn btn-primary" id="upload-button" disabled>Upload</button>
       </form>
       <p class="upload-result" id="upload-result" role="status"></p>
+      <div id="column-mapping" class="column-mapping" hidden></div>
       <div class="table-scroll"><table>
         <thead><tr><th>Recent imports</th><th class="num">Inserted</th><th class="num">Rejected</th><th></th></tr></thead>
         <tbody id="imports-body"><tr><td colspan="4" class="muted">No imports yet</td></tr></tbody>

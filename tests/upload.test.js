@@ -124,7 +124,9 @@ describe('POST /api/upload', () => {
       .post('/api/upload')
       .attach('file', Buffer.from(csv), 'sales.csv');
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/Missing required column/);
+    expect(res.body.code).toBe('column_mapping_required');
+    expect(res.body.error).toMatch(/Could not match required column/);
+    expect(res.body.missing_required).toContain('order_date');
     expect(pool.connect).not.toHaveBeenCalled();
   });
 

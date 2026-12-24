@@ -4,7 +4,7 @@ const state = { from: '', to: '', ordersPage: 1, ordersTotalPages: 1, lastDiscre
 const $ = (id) => document.getElementById(id);
 const els = {};
 ['range-form','from-date','to-date','range-reset','upload-form','file-input','dropzone','dropzone-title',
- 'upload-button','upload-result','empty-notice','error-notice','kpi-revenue','kpi-orders','kpi-units',
+ 'upload-button','upload-result','column-mapping','empty-notice','error-notice','kpi-revenue','kpi-orders','kpi-units',
  'kpi-aov','top-products-body','imports-body','import-errors','orders-body','orders-prev','orders-next',
  'orders-page-info','discrepancy-form','report-a-input','report-b-input','discrepancy-button',
  'discrepancy-result','discrepancy-output','discrepancy-mapping','discrepancy-summary',
@@ -31,7 +31,11 @@ async function fetchJson(url, options = {}) {
   if (token()) headers.Authorization = `Bearer ${token()}`;
   const res = await fetch(url, { ...options, headers });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) {
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.status = res.status; err.data = data;
+    throw err;
+  }
   return data;
 }
 const rangeQuery = () => {
@@ -258,25 +262,96 @@ els['file-input'].addEventListener('change', () => setSelectedFile(els['file-inp
 els.dropzone.addEventListener('drop', (e) => {
   if (e.dataTransfer.files[0]) { els['file-input'].files = e.dataTransfer.files; setSelectedFile(e.dataTransfer.files[0]); }
 });
-els['upload-form'].addEventListener('submit', async (e) => {
-  e.preventDefault();
+const FIELD_LABELS = {
+  order_id: 'Order / bill number', order_date: 'Order date',
+  customer_id: 'Customer ID / code', product_sku: 'Product SKU / item code',
+  quantity: 'Quantity', unit_price: 'Unit price',
+  customer_name: 'Customer name', city: 'City', state: 'State',
+  product_name: 'Product name', category: 'Category',
+  discount_percent: 'Discount %', status: 'Status',
+};
+
+async function submitUpload(mapping) {
   const file = els['file-input'].files[0]; if (!file) return;
   els['upload-button'].disabled = true; els['upload-button'].textContent = 'Uploading…';
   els['upload-result'].className = 'upload-result'; els['upload-result'].textContent = '';
   try {
     const formData = new FormData(); formData.append('file', file);
+    if (mapping) formData.append('mapping', JSON.stringify(mapping));
     const data = await fetchJson('/api/upload', { method: 'POST', body: formData });
+    els['column-mapping'].hidden = true; els['column-mapping'].innerHTML = '';
     els['upload-result'].classList.add('success');
     els['upload-result'].textContent = `Imported ${data.inserted_rows} of ${data.total_rows} rows`
       + (data.rejected_rows > 0 ? `; ${data.rejected_rows} rejected — see Recent imports for reasons.` : '.');
     els['file-input'].value = ''; setSelectedFile(null);
     state.ordersPage = 1; await loadDashboard();
   } catch (err) {
-    els['upload-result'].classList.add('error'); els['upload-result'].textContent = err.message;
+    if (err.data && err.data.code === 'column_mapping_required') {
+      renderColumnMapping(err.data);
+      els['upload-result'].classList.add('error');
+      els['upload-result'].textContent = err.message;
+    } else {
+      els['upload-result'].classList.add('error'); els['upload-result'].textContent = err.message;
+    }
   } finally {
     els['upload-button'].textContent = 'Upload';
     els['upload-button'].disabled = !els['file-input'].files[0];
   }
+}
+
+// Shown when the server could not match every required field to a column:
+// one dropdown per field, pre-filled with what was detected, so the user
+// only has to fill the gaps and import again with the same file.
+function renderColumnMapping(data) {
+  const box = els['column-mapping'];
+  const fields = [...data.required_fields, ...data.optional_fields];
+  const row = (field) => {
+    const required = data.required_fields.includes(field);
+    const selected = data.suggested_mapping[field] || '';
+    const options = [`<option value="">${required ? 'Choose a column…' : 'Not in file'}</option>`]
+      .concat(data.headers.map((h) =>
+        `<option value="${esc(h)}"${h === selected ? ' selected' : ''}>${esc(h)}</option>`))
+      .join('');
+    return `<label class="mapping-field${required && !selected ? ' mapping-missing' : ''}">
+      <span>${esc(FIELD_LABELS[field] || field)}${required ? ' *' : ''}</span>
+      <select data-mapping-field="${esc(field)}">${options}</select></label>`;
+  };
+  box.innerHTML = `<h3>Match your columns</h3>
+    <p class="muted">These are the columns found in your file. Columns already matched are
+      pre-selected; choose a column for each field marked *, then import.</p>
+    <div class="mapping-grid">${fields.map(row).join('')}</div>
+    <p class="upload-result error" id="mapping-error" role="status"></p>
+    <button type="button" class="btn btn-primary" id="mapping-submit">Import with this mapping</button>`;
+  box.hidden = false;
+  box.querySelector('#mapping-submit').addEventListener('click', () => {
+    const mapping = {};
+    const used = new Map();
+    let problem = '';
+    box.querySelectorAll('[data-mapping-field]').forEach((select) => {
+      const field = select.dataset.mappingField;
+      if (!select.value) {
+        if (data.required_fields.includes(field)) {
+          problem = problem || `Choose a column for ${FIELD_LABELS[field] || field}.`;
+        }
+        return;
+      }
+      if (used.has(select.value)) {
+        problem = problem || `Column "${select.value}" is chosen for two fields.`;
+        return;
+      }
+      used.set(select.value, field);
+      mapping[field] = select.value;
+    });
+    if (problem) { box.querySelector('#mapping-error').textContent = problem; return; }
+    submitUpload(mapping);
+  });
+  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+els['upload-form'].addEventListener('submit', (e) => {
+  e.preventDefault();
+  els['column-mapping'].hidden = true; els['column-mapping'].innerHTML = '';
+  submitUpload(null);
 });
 
 /* ---------- range + pagination ---------- */
