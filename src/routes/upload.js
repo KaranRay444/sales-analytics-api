@@ -10,6 +10,7 @@ const {
   applyMapping,
 } = require('../utils/columnMapping');
 const { insertRow, recordRejectedRow } = require('../utils/importRows');
+const { requireAuth } = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -53,7 +54,7 @@ function mappingRequired(res, headers, detected, message) {
 // which is how the dashboard mapping step resubmits. Valid rows are
 // imported; invalid or duplicate rows are stored in import_errors with
 // the reason and counted in the response.
-router.post('/', upload.single('file'), async (req, res, next) => {
+router.post('/', requireAuth, upload.single('file'), async (req, res, next) => {
   if (!req.file) {
     return res
       .status(400)
@@ -102,8 +103,8 @@ router.post('/', upload.single('file'), async (req, res, next) => {
     await client.query('BEGIN');
 
     const batch = await client.query(
-      'INSERT INTO import_batches (file_name, total_rows) VALUES ($1, $2) RETURNING id',
-      [req.file.originalname, rows.length]
+      'INSERT INTO import_batches (file_name, total_rows, owner_id) VALUES ($1, $2, $3) RETURNING id',
+      [req.file.originalname, rows.length, req.user.id]
     );
     const batchId = batch.rows[0].id;
 

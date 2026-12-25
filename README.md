@@ -12,7 +12,8 @@ by hand and every query is parameterized.
 Live demo: https://sales.karanrajbhar.in — the dashboard and API run on
 Vercel with a Neon PostgreSQL database. Click **Load sample data** on the
 dashboard for an instant 90-day sample (generic restaurant sales, loaded
-once, idempotent), or upload `db/sample_sales.csv` / your own file.
+once, idempotent) — no account needed. To upload your own file, sign
+in first (Google or email + password); your imports stay private to you.
 
 ## What's in the dashboard
 
@@ -34,18 +35,77 @@ once, idempotent), or upload `db/sample_sales.csv` / your own file.
 - **Discrepancy checker** — compare any two CSV/Excel reports (below),
   with a CSV download of the mismatches.
 - **Datasets** — save any CSV/Excel with every column kept, preview it,
-  download it back as CSV. Optional sign-in (email + password, JWT)
-  keeps your datasets private to you; the demo works without an account.
-  Set `REQUIRE_AUTH_FOR_DATASETS=true` to require sign-in for dataset
-  saves, and `JWT_SECRET` for sessions that survive restarts.
+  download it back as CSV. Sign-in (**Continue with Google**, or email +
+  password) is required to upload your own files — sales imports, import
+  history and saved datasets are private to your account. The sample
+  data, dashboard, insights, ask and discrepancy checker stay public,
+  so a first visit is never an empty login wall. Set `JWT_SECRET` for
+  sessions that survive restarts.
 
 API additions: `GET /api/daily`, `GET /api/insights`,
 `GET /api/export/{orders,top-products,daily}.csv`,
 `POST /api/sample/load`, `GET /api/sample/status`,
 `POST /api/ask`, `GET /api/ask/status`,
 `POST /api/auth/register|login`, `GET /api/auth/me|status`,
+`GET /auth/google` + `GET /auth/google/callback` (Continue with Google),
 `GET /api/datasets/:id/export.csv`. Upload/auth/ask endpoints are
 rate-limited per IP.
+
+## Sign-in: Continue with Google + email/password
+
+Two ways in, one session: both issue the same JWT (Bearer token, 7 days).
+
+- **Continue with Google** — OAuth 2.0 authorization-code flow on the
+  server with state (CSRF) + PKCE; the `id_token` signature is verified
+  against Google's JWKS (issuer, audience and expiry checked). A Google
+  account whose verified email matches an existing email/password
+  account is linked to it (never duplicated, password login keeps
+  working); a new email creates an account with the Google name/avatar;
+  an unverified Google email is refused. The button appears only when
+  the server is configured (below) — without it, email/password sign-in
+  works exactly as before.
+- **Email + password** — scrypt-hashed passwords, `POST /api/auth/register|login`.
+
+What needs sign-in vs what is public:
+
+| Requires sign-in (401 `auth_required` otherwise) | Public, no account |
+| --- | --- |
+| `POST /api/upload` (sales CSV import) | Dashboard, `GET /api/summary|trend|top-products|category-revenue|orders|daily|insights`, CSV exports |
+| `GET /api/imports`, `GET /api/imports/:id/errors` (your batches only) | `POST /api/sample/load`, `GET /api/sample/status` (90-day sample) |
+| `POST /api/datasets/upload` (datasets private to owner) | `POST /api/ask`, `POST /api/discrepancy/check` (nothing stored) |
+
+### Enabling Google sign-in (one-time, ~5 minutes)
+
+1. Open [Google Cloud Console](https://console.cloud.google.com/) →
+   create or pick a project.
+2. **APIs & Services → OAuth consent screen**: choose **External**, fill
+   the app name and your email, save. (While the app is in "Testing",
+   add your own Google account under **Test users**; publish it when
+   real customers should sign in.)
+3. **APIs & Services → Credentials → Create credentials → OAuth client
+   ID → Web application**.
+4. Under **Authorized redirect URIs** add exactly:
+
+   ```
+   https://sales.karanrajbhar.in/auth/google/callback
+   ```
+
+   For local development also add
+   `http://localhost:3000/auth/google/callback`.
+5. Copy the **Client ID** and **Client secret** into the deployment
+   environment (Vercel → Project → Settings → Environment Variables,
+   Production), then redeploy:
+
+   ```
+   GOOGLE_CLIENT_ID=<client id>
+   GOOGLE_CLIENT_SECRET=<client secret>
+   GOOGLE_REDIRECT_URI=https://sales.karanrajbhar.in/auth/google/callback
+   ```
+
+   `GOOGLE_REDIRECT_URI` is optional — when unset it is derived from
+   the request origin — but setting it in production is recommended.
+   Never commit the secret. Until these are set, the Google button
+   stays hidden and nothing else changes.
 
 ## How the import works
 
@@ -91,16 +151,16 @@ All responses are JSON. Report endpoints accept optional `from` and
 | Method | Route | Description |
 | --- | --- | --- |
 | `GET` | `/health` | Service and database status |
-| `POST` | `/api/upload` | Upload a CSV file (multipart form-data, field name `file`, max 5 MB; optional `mapping` JSON field when column names cannot be auto-detected) |
+| `POST` | `/api/upload` | Upload a CSV file — sign-in required (multipart form-data, field name `file`, max 5 MB; optional `mapping` JSON field when column names cannot be auto-detected) |
 | `GET` | `/api/summary` | Total revenue, orders, units sold, average order value |
 | `GET` | `/api/trend` | Revenue and order count grouped by month |
 | `GET` | `/api/top-products?limit=5` | Products ranked by revenue |
 | `GET` | `/api/category-revenue` | Revenue and order count per category |
 | `GET` | `/api/orders?page=1&limit=20` | Paginated order line items, newest first |
-| `GET` | `/api/imports` | Most recent upload batches |
-| `GET` | `/api/imports/:id/errors` | Rejected rows of one batch, with reasons |
+| `GET` | `/api/imports` | Your most recent upload batches — sign-in required |
+| `GET` | `/api/imports/:id/errors` | Rejected rows of one of your batches, with reasons — sign-in required |
 | `POST` | `/api/discrepancy/check` | Compare two reports — CSV or Excel (multipart fields `reportA`, `reportB`, max 5 MB each) — every column kept, mismatches listed with likely reasons |
-| `POST` | `/api/datasets/upload` | Save any CSV / Excel file as a dataset with all columns (multipart field `file`, max 5 MB, 10,000 rows, 200 columns) |
+| `POST` | `/api/datasets/upload` | Save any CSV / Excel file as a dataset with all columns — sign-in required (multipart field `file`, max 5 MB, 10,000 rows, 200 columns) |
 | `GET` | `/api/datasets` | Recent datasets with column names/types and row counts |
 | `GET` | `/api/datasets/:id` | One dataset: columns plus a preview of the first 100 rows |
 
@@ -239,8 +299,12 @@ npm run dev
 npm test
 ```
 
-The suite (125 tests) covers insights/anomaly detection, the sample
-generator, auth (hashing, JWT, register/login), rate limiting, CSV
+The suite (138 tests) covers insights/anomaly detection, the sample
+generator, auth (hashing, JWT, register/login, Continue with Google
+with mocked token/JWKS endpoints and real RS256 verification, account
+linking, state mismatch, unverified email, unconfigured mode, and
+401/owner-scoping on upload + import-history with the sample staying
+public), rate limiting, CSV
 export, Hinglish ask-your-data (rules + fake Gemini provider), the
 CSV parser and validator (including the sample
 file's expected totals), the upload flow (valid import, rejected rows,
@@ -264,7 +328,9 @@ once. The service reads `PORT` and `DATABASE_URL` from the environment;
 hosted databases that require SSL work when the connection string
 contains `sslmode=require` or `PGSSL=true` is set.
 
-Optional, for AI column detection in the discrepancy checker:
+Optional, for Continue with Google: `GOOGLE_CLIENT_ID`,
+`GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URI` (see "Enabling Google
+sign-in" above). Optional, for AI column detection in the discrepancy checker:
 `GEMINI_API_KEY` (server-only; set it in the deployment environment,
 never commit it) and `GEMINI_MODEL` (defaults to
 `gemini-4-hydrogen`). Without a key the checker uses built-in header
@@ -283,12 +349,16 @@ src/
     imports.js         import history and rejected rows
     discrepancy.js     two-report discrepancy check
     datasets.js        generic any-CSV/Excel dataset upload
+    auth.js            email/password register + login (JWT)
+    google.js          Continue with Google (OAuth redirect flow)
   utils/
     csvValidator.js    CSV parser and row validation
     columnMapping.js   header alias detection and mapping validation
     discrepancy.js     column detection, aggregation, reason logic
     aiColumnMapping.js Gemini column detection with alias fallback
     tableParser.js     shared CSV/Excel parsing, all columns kept
+    auth.js            scrypt hashing + HS256 JWT primitives
+    googleAuth.js      Google OAuth (state, PKCE, JWKS verification)
   middleware/
     errorHandler.js    central error responses
 public/                dashboard (HTML, CSS, vanilla JS, Chart.js)

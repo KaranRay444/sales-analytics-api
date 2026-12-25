@@ -58,7 +58,7 @@ function datasetSummary(row) {
 
 // POST /api/datasets/upload — multipart form-data, file field "file"
 // (.csv, .xlsx or .xls, max 5 MB). Stores every column and row.
-router.post('/upload', requireDatabase, requireAuthForDatasets, upload.single('file'), async (req, res) => {
+router.post('/upload', requireAuthForDatasets, requireDatabase, upload.single('file'), async (req, res) => {
   if (!req.file) {
     return res.status(400).json({
       error: 'No file received. Send a .csv, .xlsx or .xls file in the "file" form field.',
@@ -94,7 +94,7 @@ router.post('/upload', requireDatabase, requireAuthForDatasets, upload.single('f
     await client.query('BEGIN');
     const inserted = await client.query(
       'INSERT INTO datasets (name, columns, row_count, owner_id) VALUES ($1, $2, $3, $4) RETURNING id, created_at',
-      [name, JSON.stringify(columns), parsed.rows.length, req.user ? req.user.id : null]
+      [name, JSON.stringify(columns), parsed.rows.length, req.user.id]
     );
     const datasetId = inserted.rows[0].id;
 

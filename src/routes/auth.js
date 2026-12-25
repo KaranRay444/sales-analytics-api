@@ -2,6 +2,7 @@ const express = require('express');
 const { query } = require('../db');
 const { hashPassword, verifyPassword, signToken, isAuthConfigured } = require('../utils/auth');
 const { requireAuth } = require('../middleware/auth');
+const { isGoogleConfigured } = require('../utils/googleAuth');
 
 const router = express.Router();
 const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(next);
@@ -16,7 +17,10 @@ function validateCredentials(body) {
   if (password.length > 200) return { error: 'Password is too long.' };
   return { email, password, name };
 }
-const publicUser = (row) => ({ id: Number(row.id), email: row.email, name: row.name });
+const publicUser = (row) => ({
+  id: Number(row.id), email: row.email, name: row.name,
+  avatar_url: row.avatar_url || null,
+});
 const issue = (res, status, row) => res.status(status).json({
   token: signToken({ sub: String(row.id), email: row.email, name: row.name }),
   user: publicUser(row),
@@ -28,7 +32,9 @@ router.get('/status', (req, res) => {
     signedIn: Boolean(req.user),
     user: req.user || null,
     stableSessions: isAuthConfigured(),
-    datasetsRequireAuth: process.env.REQUIRE_AUTH_FOR_DATASETS === 'true',
+    uploadsRequireAuth: true,
+    datasetsRequireAuth: true,
+    googleEnabled: isGoogleConfigured(),
   });
 });
 
@@ -50,7 +56,7 @@ router.post('/login', wrap(async (req, res) => {
   const v = validateCredentials(req.body);
   if (v.error) return res.status(400).json({ error: v.error });
   const { rows } = await query(
-    'SELECT id, email, name, password_hash FROM users WHERE email = $1', [v.email]
+    'SELECT id, email, name, password_hash, avatar_url FROM users WHERE email = $1', [v.email]
   );
   // Same message either way so accounts cannot be enumerated.
   if (!rows.length || !verifyPassword(v.password, rows[0].password_hash)) {

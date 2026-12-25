@@ -8,6 +8,8 @@ jest.mock('../src/db', () => ({
 const request = require('supertest');
 const XLSX = require('@e965/xlsx');
 const app = require('../src/app');
+const { signToken } = require('../src/utils/auth');
+const authHeader = { Authorization: `Bearer ${signToken({ sub: '7', email: 'asha@example.in', name: 'Asha' })}` };
 const { pool, query } = require('../src/db');
 const {
   parseTableFile,
@@ -303,6 +305,7 @@ describe('generic datasets — all columns saved', () => {
 
     const res = await request(app)
       .post('/api/datasets/upload')
+      .set(authHeader)
       .attach('file', Buffer.from(csv), 'anything.csv');
 
     expect(res.status).toBe(201);
@@ -341,6 +344,7 @@ describe('generic datasets — all columns saved', () => {
     ]);
     const res = await request(app)
       .post('/api/datasets/upload')
+      .set(authHeader)
       .attach('file', xlsx, 'stock.xlsx');
     expect(res.status).toBe(201);
     expect(res.body.columns.map((c) => c.name)).toEqual([
@@ -411,6 +415,7 @@ describe('generic datasets — all columns saved', () => {
 
     const bad = await request(app)
       .post('/api/datasets/upload')
+      .set(authHeader)
       .attach('file', Buffer.from('hello'), 'notes.txt');
     expect(bad.status).toBe(400);
     expect(bad.body.error).toMatch(/\.csv, \.xlsx and \.xls/);
@@ -423,6 +428,7 @@ describe('generic datasets — all columns saved', () => {
       Array.from({ length: 201 }, () => '1').join(',');
     const res = await request(app)
       .post('/api/datasets/upload')
+      .set(authHeader)
       .attach('file', Buffer.from(manyColumns), 'wide.csv');
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/Too many columns: 201/);

@@ -7,6 +7,8 @@ jest.mock('../src/db', () => ({
 const request = require('supertest');
 const { pool } = require('../src/db');
 const app = require('../src/app');
+const { signToken } = require('../src/utils/auth');
+const authHeader = { Authorization: `Bearer ${signToken({ sub: '7', email: 'asha@example.in', name: 'Asha' })}` };
 const {
   detectColumnMapping,
   parseUserMapping,
@@ -289,6 +291,7 @@ describe('POST /api/upload with flexible columns', () => {
 
     const res = await request(app)
       .post('/api/upload')
+      .set(authHeader)
       .attach('file', Buffer.from(csv), 'bills.csv');
 
     expect(res.status).toBe(201);
@@ -313,6 +316,7 @@ describe('POST /api/upload with flexible columns', () => {
 
     const res = await request(app)
       .post('/api/upload')
+      .set(authHeader)
       .attach('file', Buffer.from(csv), 'bills.csv');
 
     expect(res.status).toBe(400);
@@ -347,6 +351,7 @@ describe('POST /api/upload with flexible columns', () => {
 
     const res = await request(app)
       .post('/api/upload')
+      .set(authHeader)
       .attach('file', Buffer.from(csv), 'bills.csv');
 
     expect(res.status).toBe(201);
@@ -380,6 +385,7 @@ describe('POST /api/upload with flexible columns', () => {
 
     const res = await request(app)
       .post('/api/upload')
+      .set(authHeader)
       .field('mapping', mapping)
       .attach('file', Buffer.from(csv), 'bills.csv');
 
@@ -396,6 +402,7 @@ describe('POST /api/upload with flexible columns', () => {
 
     const res = await request(app)
       .post('/api/upload')
+      .set(authHeader)
       .field('mapping', JSON.stringify({ order_id: 'Ref', quantity: 'Ref' }))
       .attach('file', Buffer.from(csv), 'bills.csv');
 

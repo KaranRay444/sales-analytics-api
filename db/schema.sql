@@ -136,14 +136,24 @@ JOIN products p       ON p.id = oi.product_id
 JOIN categories cat   ON cat.id = p.category_id
 WHERE o.status = 'completed';
 
--- Accounts (optional sign-in; demo/sample flows work without one).
+-- Accounts. Sign-in is required to upload your own files (imports and
+-- datasets are private to the owner); the sample data, dashboard,
+-- insights and ask stay public. Accounts come from email + password or
+-- "Continue with Google" (google_sub set, password_hash NULL).
 CREATE TABLE IF NOT EXISTS users (
     id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     email         TEXT NOT NULL UNIQUE,
     name          TEXT NOT NULL,
-    password_hash TEXT NOT NULL,
+    password_hash TEXT,
+    google_sub    TEXT,
+    avatar_url    TEXT,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;
+ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub
+    ON users (google_sub) WHERE google_sub IS NOT NULL;
 ALTER TABLE datasets ADD COLUMN IF NOT EXISTS owner_id BIGINT REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE import_batches ADD COLUMN IF NOT EXISTS owner_id BIGINT REFERENCES users(id) ON DELETE SET NULL;
 

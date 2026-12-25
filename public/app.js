@@ -13,7 +13,7 @@ const els = {};
  'dataset-list','sample-button','sample-status','insights-grid','trend-chart','category-chart',
  'ask-form','ask-input','ask-button','ask-answer','ask-mode','auth-toggle','auth-panel','auth-form',
  'auth-name','auth-email','auth-password','auth-register','auth-result','auth-status','toast',
- 'export-orders','export-products','export-daily'].forEach((id) => { els[id] = $(id); });
+ 'export-orders','export-products','export-daily','upload-signin-prompt','dataset-signin-prompt'].forEach((id) => { els[id] = $(id); });
 
 const inr = (v) => '₹' + Number(v).toLocaleString('en-IN', { maximumFractionDigits: 0 });
 const inr2 = (v) => '₹' + Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -145,21 +145,37 @@ async function loadDashboard() {
   syncExportLinks();
   try {
     const q = rangeQuery();
-    const [summary, daily, categories, topProducts, imports, insights] = await Promise.all([
+    const [summary, daily, categories, topProducts, insights] = await Promise.all([
       fetchJson(`/api/summary${q}`), fetchJson(`/api/daily${q}`),
       fetchJson(`/api/category-revenue${q}`), fetchJson(`/api/top-products${q}`),
-      fetchJson('/api/imports'), fetchJson(`/api/insights${q}`),
+      fetchJson(`/api/insights${q}`),
     ]);
     renderSummary(summary);
     renderDailyChart(daily, insights.anomalies);
     renderCategories(categories);
     renderInsights(insights);
     renderTopProducts(topProducts);
-    renderImports(imports);
+    await loadImports();
     await loadOrders();
   } catch (err) {
     els['error-notice'].textContent = `Could not load reports: ${err.message}. Check that the server and database are running.`;
     els['error-notice'].hidden = false;
+  }
+}
+
+// Import history is private to the signed-in user; signed out it shows
+// a sign-in row instead of failing the (public) dashboard.
+async function loadImports() {
+  if (!token()) {
+    els['imports-body'].innerHTML =
+      '<tr><td colspan="4" class="muted">Sign in to see your import history.</td></tr>';
+    return;
+  }
+  try { renderImports(await fetchJson('/api/imports')); }
+  catch (err) {
+    if (err.status === 401) { handleSessionExpired(); return; }
+    els['imports-body'].innerHTML =
+      `<tr><td colspan="4" class="muted">${esc(err.message)}</td></tr>`;
   }
 }
 
@@ -215,12 +231,61 @@ document.querySelectorAll('.chip').forEach((chip) => chip.addEventListener('clic
 function renderAuth(user) {
   els['auth-status'].textContent = user ? `Hi, ${user.name}` : '';
   els['auth-toggle'].textContent = user ? 'Sign out' : 'Sign in';
+  const signedIn = Boolean(user) || Boolean(token());
+  els['upload-signin-prompt'].hidden = signedIn;
+  els['dataset-signin-prompt'].hidden = signedIn;
 }
-fetchJson('/api/auth/status').then((s) => renderAuth(s.user)).catch(() => {});
+function openAuthPanel() {
+  els['auth-panel'].hidden = false;
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+document.querySelectorAll('.open-auth-panel').forEach((btn) =>
+  btn.addEventListener('click', openAuthPanel));
+function promptSignIn(message) {
+  renderAuth(null);
+  openAuthPanel();
+  els['auth-result'].className = 'upload-result error';
+  els['auth-result'].textContent = message ||
+    'Sign in to upload your own file — the sample data works without an account.';
+}
+function handleSessionExpired() {
+  localStorage.removeItem('sa_token');
+  promptSignIn('Your session expired. Sign in again to upload your own file.');
+  loadImports();
+}
+// Returning from Google: the session token arrives in the URL fragment
+// (never sent to a server); store it and clean the address bar.
+(function handleGoogleReturn() {
+  const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
+  const googleToken = hash.get('auth_token');
+  if (googleToken) {
+    localStorage.setItem('sa_token', googleToken);
+    history.replaceState(null, '', location.pathname + location.search);
+    toast('Signed in with Google. Your imports and datasets are private to you.');
+  }
+  const authError = new URLSearchParams(location.search).get('auth_error');
+  if (authError) {
+    history.replaceState(null, '', location.pathname);
+    const messages = {
+      google_not_configured: 'Google sign-in is not set up on this server yet — use email and password below.',
+      google_cancelled: 'Google sign-in was cancelled.',
+      google_email_unverified: 'Your Google email is not verified, so it cannot be used here. Verify it with Google, or sign in with email and password.',
+      google_link_conflict: 'This email is already linked to a different Google account. Sign in with email and password.',
+      google_state_mismatch: 'Google sign-in expired or was interrupted. Please try again.',
+    };
+    promptSignIn(messages[authError] || 'Google sign-in failed. Please try again, or use email and password.');
+  }
+})();
+fetchJson('/api/auth/status').then((s) => {
+  renderAuth(s.user);
+  // The Google button only appears when the server has Google configured.
+  document.querySelectorAll('.google-signin').forEach((el) => { el.hidden = !s.googleEnabled; });
+  if (!s.user && token()) handleSessionExpired();
+}).catch(() => renderAuth(null));
 els['auth-toggle'].addEventListener('click', () => {
   if (token()) {
     localStorage.removeItem('sa_token'); renderAuth(null); toast('Signed out.');
-    loadDatasets(); return;
+    loadImports(); loadDatasets(); return;
   }
   els['auth-panel'].hidden = !els['auth-panel'].hidden;
 });
@@ -238,8 +303,8 @@ async function authRequest(path) {
     localStorage.setItem('sa_token', data.token);
     renderAuth(data.user);
     els['auth-panel'].hidden = true;
-    toast(`Welcome, ${data.user.name}. Your saved datasets are now private to you.`);
-    loadDatasets();
+    toast(`Welcome, ${data.user.name}. Your imports and datasets are private to you.`);
+    loadImports(); loadDatasets();
   } catch (err) {
     els['auth-result'].classList.add('error'); els['auth-result'].textContent = err.message;
   }
@@ -273,6 +338,7 @@ const FIELD_LABELS = {
 
 async function submitUpload(mapping) {
   const file = els['file-input'].files[0]; if (!file) return;
+  if (!token()) { promptSignIn(); return; }
   els['upload-button'].disabled = true; els['upload-button'].textContent = 'Uploading…';
   els['upload-result'].className = 'upload-result'; els['upload-result'].textContent = '';
   try {
@@ -286,7 +352,11 @@ async function submitUpload(mapping) {
     els['file-input'].value = ''; setSelectedFile(null);
     state.ordersPage = 1; await loadDashboard();
   } catch (err) {
-    if (err.data && err.data.code === 'column_mapping_required') {
+    if (err.status === 401) {
+      handleSessionExpired();
+      els['upload-result'].classList.add('error');
+      els['upload-result'].textContent = 'Please sign in to upload your own file.';
+    } else if (err.data && err.data.code === 'column_mapping_required') {
       renderColumnMapping(err.data);
       els['upload-result'].classList.add('error');
       els['upload-result'].textContent = err.message;
@@ -498,6 +568,7 @@ els['dataset-input'].addEventListener('change', () => {
 els['dataset-form'].addEventListener('submit', async (e) => {
   e.preventDefault();
   const file = els['dataset-input'].files[0]; if (!file) return;
+  if (!token()) { promptSignIn('Sign in to save a dataset — saved datasets are private to your account.'); return; }
   els['dataset-button'].disabled = true; els['dataset-button'].textContent = 'Saving…';
   els['dataset-result'].className = 'upload-result'; els['dataset-result'].textContent = '';
   try {
@@ -509,6 +580,7 @@ els['dataset-form'].addEventListener('submit', async (e) => {
     els['dataset-input'].value = '';
     await loadDatasets();
   } catch (err) {
+    if (err.status === 401) handleSessionExpired();
     els['dataset-result'].classList.add('error'); els['dataset-result'].textContent = err.message;
   } finally {
     els['dataset-button'].textContent = 'Save dataset';

@@ -7,6 +7,7 @@ const importsRouter = require('./routes/imports');
 const discrepancyRouter = require('./routes/discrepancy');
 const datasetsRouter = require('./routes/datasets');
 const authRouter = require('./routes/auth');
+const googleRouter = require('./routes/google');
 const insightsRouter = require('./routes/insights');
 const sampleRouter = require('./routes/sample');
 const askRouter = require('./routes/ask');
@@ -64,6 +65,9 @@ const authLimiter = rateLimit({
 });
 app.use('/api', apiLimiter);
 app.use('/api/auth', authLimiter, authRouter);
+// Browser redirect flow for "Continue with Google" (not under /api:
+// Google redirects the user's browser here).
+app.use('/auth', authLimiter, googleRouter);
 app.use('/api/upload', uploadLimiter, uploadRouter);
 app.use('/api/imports', importsRouter);
 app.use('/api/discrepancy', uploadLimiter, discrepancyRouter);

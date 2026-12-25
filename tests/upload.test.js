@@ -7,6 +7,8 @@ jest.mock('../src/db', () => ({
 const request = require('supertest');
 const { pool } = require('../src/db');
 const app = require('../src/app');
+const { signToken } = require('../src/utils/auth');
+const authHeader = { Authorization: `Bearer ${signToken({ sub: '7', email: 'asha@example.in', name: 'Asha' })}` };
 
 const HEADER =
   'order_id,order_date,customer_id,customer_name,city,state,product_sku,product_name,category,quantity,unit_price,discount_percent,status';
@@ -60,6 +62,7 @@ describe('POST /api/upload', () => {
 
     const res = await request(app)
       .post('/api/upload')
+      .set(authHeader)
       .attach('file', Buffer.from(csv), 'sales.csv');
 
     expect(res.status).toBe(201);
@@ -94,6 +97,7 @@ describe('POST /api/upload', () => {
 
     const res = await request(app)
       .post('/api/upload')
+      .set(authHeader)
       .attach('file', Buffer.from(csv), 'sales.csv');
 
     expect(res.status).toBe(201);
@@ -105,7 +109,7 @@ describe('POST /api/upload', () => {
   });
 
   test('returns 400 when no file is attached', async () => {
-    const res = await request(app).post('/api/upload');
+    const res = await request(app).post('/api/upload').set(authHeader);
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/No file/);
   });
@@ -113,6 +117,7 @@ describe('POST /api/upload', () => {
   test('returns 400 for non-CSV files', async () => {
     const res = await request(app)
       .post('/api/upload')
+      .set(authHeader)
       .attach('file', Buffer.from('hello'), 'notes.txt');
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/\.csv/);
@@ -122,6 +127,7 @@ describe('POST /api/upload', () => {
     const csv = 'order_id,quantity\nORD1,2';
     const res = await request(app)
       .post('/api/upload')
+      .set(authHeader)
       .attach('file', Buffer.from(csv), 'sales.csv');
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('column_mapping_required');
@@ -133,6 +139,7 @@ describe('POST /api/upload', () => {
   test('returns 400 for a header-only file', async () => {
     const res = await request(app)
       .post('/api/upload')
+      .set(authHeader)
       .attach('file', Buffer.from(HEADER), 'sales.csv');
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/no data rows/);

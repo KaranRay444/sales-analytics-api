@@ -12,16 +12,19 @@ function optionalAuth(req, res, next) {
 
 function requireAuth(req, res, next) {
   if (!req.user) {
-    return res.status(401).json({ error: 'Please sign in to do that.' });
+    return res.status(401).json({
+      error: 'Please sign in to upload your own file. The sample data and dashboard work without an account.',
+      code: 'auth_required',
+    });
   }
   return next();
 }
 
-// Saved datasets are open in the public demo by default. Set
-// REQUIRE_AUTH_FOR_DATASETS=true to require sign-in for dataset writes.
+// Uploads (sales import + saved datasets) always require sign-in, so a
+// user's files are private to their account. The sample dataset, the
+// dashboard, insights, ask and the discrepancy checker stay public.
 function requireAuthForDatasets(req, res, next) {
-  if (process.env.REQUIRE_AUTH_FOR_DATASETS === 'true') return requireAuth(req, res, next);
-  return next();
+  return requireAuth(req, res, next);
 }
 
 module.exports = { optionalAuth, requireAuth, requireAuthForDatasets };

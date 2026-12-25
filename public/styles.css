@@ -152,3 +152,22 @@ td{padding:9px 10px;border-bottom:1px solid #eef1f6;vertical-align:top}
   .hero-copy{padding:22px}
   .bar-row{grid-template-columns:84px 1fr auto}
 }
+
+/* google sign-in + sign-in prompts */
+.btn-google{display:inline-flex;align-items:center;justify-content:center;gap:10px;background:#fff;
+  border:1px solid #dadce0;color:#3c4043;font-weight:600;box-shadow:0 1px 2px rgba(16,24,40,.06)}
+.btn-google:hover{border-color:#c4c9d1;background:#f8f9fa;color:#202124}
+.btn-google[hidden]{display:none}
+.g-logo{width:19px;height:19px;flex:none}
+.auth-panel .btn-google{margin-bottom:12px}
+.auth-divider{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:12.5px;margin:0 0 12px;max-width:520px}
+.auth-divider::before,.auth-divider::after{content:"";flex:1;border-top:1px solid var(--border)}
+.auth-divider[hidden]{display:none}
+.signin-prompt{border:1px solid #f0dc9a;background:#fff7e0;border-radius:11px;padding:14px 16px;margin-top:13px}
+.signin-prompt p{margin:0 0 11px;font-size:14px}
+.signin-prompt-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+@media (max-width:520px){
+  .signin-prompt-actions .btn{flex:1 1 100%;text-align:center}
+  .auth-panel .btn-google{width:100%}
+  .auth-form input{flex:1 1 100%}
+}

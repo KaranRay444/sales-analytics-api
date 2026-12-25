@@ -7,6 +7,8 @@ jest.mock('../src/db', () => ({
 const request = require('supertest');
 const { query } = require('../src/db');
 const app = require('../src/app');
+const { signToken } = require('../src/utils/auth');
+const authHeader = { Authorization: `Bearer ${signToken({ sub: '7', email: 'asha@example.in', name: 'Asha' })}` };
 
 beforeEach(() => {
   query.mockReset();
@@ -28,7 +30,7 @@ describe('GET /api/imports', () => {
       ],
     });
 
-    const res = await request(app).get('/api/imports');
+    const res = await request(app).get('/api/imports').set(authHeader);
 
     expect(res.status).toBe(200);
     expect(res.body[0]).toMatchObject({ id: 7, file_name: 'sales.csv', rejected_rows: 1 });
@@ -49,7 +51,7 @@ describe('GET /api/imports/:id/errors', () => {
         ],
       });
 
-    const res = await request(app).get('/api/imports/7/errors');
+    const res = await request(app).get('/api/imports/7/errors').set(authHeader);
 
     expect(res.status).toBe(200);
     expect(res.body.batch_id).toBe(7);
@@ -60,13 +62,13 @@ describe('GET /api/imports/:id/errors', () => {
   test('returns 404 for an unknown batch', async () => {
     query.mockResolvedValue({ rows: [] });
 
-    const res = await request(app).get('/api/imports/999/errors');
+    const res = await request(app).get('/api/imports/999/errors').set(authHeader);
 
     expect(res.status).toBe(404);
   });
 
   test('returns 400 for a non-numeric id', async () => {
-    const res = await request(app).get('/api/imports/abc/errors');
+    const res = await request(app).get('/api/imports/abc/errors').set(authHeader);
     expect(res.status).toBe(400);
     expect(query).not.toHaveBeenCalled();
   });

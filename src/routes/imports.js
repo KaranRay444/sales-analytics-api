@@ -1,5 +1,6 @@
 const express = require('express');
 const { query } = require('../db');
+const { requireAuth } = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -17,15 +18,19 @@ function batchToJson(row) {
   };
 }
 
-// GET /api/imports — most recent upload batches
+// GET /api/imports — the signed-in user's most recent upload batches.
+// Import history is private: another user's batches are never listed.
 router.get(
   '/',
+  requireAuth,
   wrap(async (req, res) => {
     const { rows } = await query(
       `SELECT id, file_name, total_rows, inserted_rows, rejected_rows, status, created_at
        FROM import_batches
+       WHERE owner_id = $1
        ORDER BY created_at DESC, id DESC
-       LIMIT 20`
+       LIMIT 20`,
+      [req.user.id]
     );
     res.json(rows.map(batchToJson));
   })
@@ -34,13 +39,19 @@ router.get(
 // GET /api/imports/:id/errors — rejected rows of one batch, with reasons
 router.get(
   '/:id/errors',
+  requireAuth,
   wrap(async (req, res) => {
     const batchId = Number(req.params.id);
     if (!Number.isInteger(batchId) || batchId <= 0) {
       return res.status(400).json({ error: 'Import id must be a positive integer' });
     }
 
-    const batch = await query('SELECT id FROM import_batches WHERE id = $1', [batchId]);
+    // Scoped to the owner: someone else's batch looks exactly like a
+    // batch that does not exist.
+    const batch = await query(
+      'SELECT id FROM import_batches WHERE id = $1 AND owner_id = $2',
+      [batchId, req.user.id]
+    );
     if (batch.rows.length === 0) {
       return res.status(404).json({ error: `Import batch ${batchId} not found` });
     }
