@@ -56,8 +56,16 @@ rate-limited per IP.
    `order_id`, `order_date`, `customer_id`, `product_sku`, `quantity`
    and `unit_price`. Common value shapes are normalized on the way in —
    `03/10/2026` and `3-Oct-2026` dates, `₹1,200.50` prices, `10%`
-   discounts, `Delivered` status. If a required field still cannot be
-   matched, the upload returns `400` with
+   discounts, `Delivered` status. When a header matches nothing, the
+   column is inferred from its values if that is unambiguous — a
+   column of dates is the order date, small whole numbers are the
+   quantity, decimal or currency amounts are the unit price, `10%`
+   values are the discount, and known status words are the status.
+   Identifier fields (`order_id`, `customer_id`, `product_sku`) are
+   never inferred, and neither is a field with two candidate columns.
+   Inferred fields are reported as `inferred_fields` in the response.
+   If a required field still cannot be matched, the upload returns
+   `400` with
    `code: "column_mapping_required"`, the file's headers and the
    mapping detected so far; the dashboard shows a mapping step and
    resubmits the same file with a `mapping` form field (JSON:
@@ -231,7 +239,7 @@ npm run dev
 npm test
 ```
 
-The suite (118 tests) covers insights/anomaly detection, the sample
+The suite (125 tests) covers insights/anomaly detection, the sample
 generator, auth (hashing, JWT, register/login), rate limiting, CSV
 export, Hinglish ask-your-data (rules + fake Gemini provider), the
 CSV parser and validator (including the sample

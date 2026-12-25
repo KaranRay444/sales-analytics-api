@@ -40,12 +40,15 @@ function mappingRequired(res, headers, detected, message) {
     required_fields: REQUIRED_FIELDS,
     optional_fields: OPTIONAL_FIELDS,
     unmapped_headers: detected.unmappedHeaders,
+    inferred_fields: detected.inferredFields || [],
   });
 }
 
 // POST /api/upload — multipart form-data, file field named "file".
 // Column names are matched flexibly (Bill No / Qty / Rate and similar
-// aliases map to the canonical fields). An optional "mapping" form field
+// aliases map to the canonical fields); when a header matches nothing,
+// unambiguous columns are inferred from their values (dates, small
+// whole numbers, decimal amounts) and reported in inferred_fields. An optional "mapping" form field
 // (JSON: canonical field -> column name in the file) overrides detection,
 // which is how the dashboard mapping step resubmits. Valid rows are
 // imported; invalid or duplicate rows are stored in import_errors with
@@ -65,7 +68,7 @@ router.post('/', upload.single('file'), async (req, res, next) => {
     return res.status(400).json({ error: 'The CSV file contains no data rows.' });
   }
 
-  const detected = detectColumnMapping(headers);
+  const detected = detectColumnMapping(headers, rows);
   let mapping = detected.mapping;
 
   if (req.body && req.body.mapping) {
@@ -75,6 +78,7 @@ router.post('/', upload.single('file'), async (req, res, next) => {
         mapping: detected.mapping,
         missingRequired: parsed.missingRequired || detected.missingRequired,
         unmappedHeaders: detected.unmappedHeaders,
+        inferredFields: detected.inferredFields,
       }, parsed.error);
     }
     mapping = parsed.mapping;
@@ -147,6 +151,7 @@ router.post('/', upload.single('file'), async (req, res, next) => {
       inserted_rows: inserted,
       rejected_rows: rejected,
       column_mapping: mapping,
+      inferred_fields: req.body && req.body.mapping ? [] : detected.inferredFields,
     });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});

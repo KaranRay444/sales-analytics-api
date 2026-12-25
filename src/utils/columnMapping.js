@@ -79,13 +79,117 @@ function normalizeHeader(header) {
   return String(header ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
+// Value-based inference, used only for fields the header passes could
+// not match. Some exports use headers that carry no meaning at all
+// ("Col1", "Field 4"), but the values still give the column away: a
+// column of dates is the order date, a column of small whole numbers
+// is the quantity, a column of decimal amounts is the unit price.
+// Inference is deliberately conservative — a field is filled only when
+// exactly one unmapped column fits it, so an ambiguous file still goes
+// to the manual mapping step instead of being imported wrong. Identifier
+// fields (order_id, customer_id, product_sku) are never inferred:
+// order numbers, customer codes and SKUs look alike, and guessing
+// between them would corrupt the import silently.
+const INFERENCE_SAMPLE_LIMIT = 50;
+
+function isRealDate(text) {
+  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return false;
+  const [, year, month, day] = match.map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
+function profileColumn(values) {
+  const sample = values
+    .map((value) => String(value ?? '').trim())
+    .filter((value) => value !== '')
+    .slice(0, INFERENCE_SAMPLE_LIMIT);
+  if (sample.length === 0) return null;
+
+  const share = (predicate) =>
+    sample.filter(predicate).length / sample.length;
+
+  const dateShare = share((value) => isRealDate(normalizeDate(value)));
+  const statusShare = share(
+    (value) => STATUS_SYNONYMS[value.toLowerCase()] !== undefined
+  );
+  const percentShare = share((value) => /%$/.test(value));
+
+  const numbers = sample.map((value) => normalizeNumber(value));
+  const numericShare = share(
+    (value, index) => /^-?\d+(\.\d+)?$/.test(numbers[index])
+  );
+  const parsed = numbers
+    .filter((value) => /^-?\d+(\.\d+)?$/.test(value))
+    .map(Number);
+  const positive = parsed.filter((value) => value > 0);
+  const allPositive = parsed.length > 0 && positive.length === parsed.length;
+  const allIntegers = parsed.every((value) => Number.isInteger(value));
+  const decimalShare =
+    parsed.length === 0
+      ? 0
+      : parsed.filter((value) => !Number.isInteger(value)).length /
+        parsed.length;
+  const currencyShare = share((value) => /[₹$]/.test(value));
+  const max = parsed.length ? Math.max(...parsed) : 0;
+  const sorted = [...parsed].sort((a, b) => a - b);
+  const median = parsed.length
+    ? sorted[Math.floor(sorted.length / 2)]
+    : 0;
+
+  return {
+    sampleSize: sample.length,
+    median,
+    max,
+    isNumericAmount:
+      numericShare >= 0.9 &&
+      allPositive &&
+      percentShare < 0.5 &&
+      dateShare < 0.8,
+    // A date column: nearly every value is a real calendar date.
+    isDate: dateShare >= 0.8,
+    isStatus: statusShare >= 0.8,
+    isPercent: percentShare >= 0.8 && numericShare >= 0.9,
+    // A quantity column: positive whole numbers in a plausible range
+    // for units sold on one line.
+    isQuantity:
+      numericShare >= 0.9 &&
+      allPositive &&
+      allIntegers &&
+      max <= 999 &&
+      percentShare < 0.5 &&
+      currencyShare < 0.5,
+    // A price column: positive amounts that either carry decimals or
+    // currency marks, or are plainly too large to be a quantity.
+    isUnitPrice:
+      numericShare >= 0.9 &&
+      allPositive &&
+      (decimalShare >= 0.5 || currencyShare >= 0.5 || median > 999),
+  };
+}
+
+const INFERABLE_FIELDS = [
+  ['order_date', 'isDate'],
+  ['quantity', 'isQuantity'],
+  ['unit_price', 'isUnitPrice'],
+  ['discount_percent', 'isPercent'],
+  ['status', 'isStatus'],
+];
+
 /**
  * Detect which file header feeds each canonical field.
- * Returns { mapping, missingRequired, unmappedHeaders } where mapping is
- * { canonicalField: fileHeader }. A header is never assigned to two
+ * Returns { mapping, missingRequired, unmappedHeaders, inferredFields }
+ * where mapping is { canonicalField: fileHeader } and inferredFields
+ * lists the fields filled from column values rather than header names
+ * (only when `rows` are supplied). A header is never assigned to two
  * fields and a field is never assigned twice.
  */
-function detectColumnMapping(headers) {
+function detectColumnMapping(headers, rows = []) {
   const mapping = {};
   const usedHeaders = new Set();
   const fields = [...REQUIRED_FIELDS, ...OPTIONAL_FIELDS];
@@ -118,10 +222,58 @@ function detectColumnMapping(headers) {
     if (header) assign(field, header);
   }
 
+  // Pass 3: value-based inference for fields still unmatched. A field
+  // is filled only when exactly one unmapped column fits it; with two
+  // candidate columns (say two small-integer columns) the choice is
+  // left to the mapping step rather than guessed.
+  const inferredFields = [];
+  if (rows.length > 0) {
+    const profiles = new Map();
+    for (const header of headers) {
+      if (usedHeaders.has(header)) continue;
+      const profile = profileColumn(rows.map((row) => row[header]));
+      if (profile) profiles.set(header, profile);
+    }
+
+    for (const [field, trait] of INFERABLE_FIELDS) {
+      if (mapping[field]) continue;
+      const candidates = [...profiles.entries()]
+        .filter(([header, profile]) => !usedHeaders.has(header) && profile[trait])
+        .map(([header]) => header);
+      if (candidates.length === 1) {
+        assign(field, candidates[0]);
+        inferredFields.push(field);
+      }
+    }
+
+    // A whole-number price ("899") looks like a quantity on its own.
+    // When quantity and unit_price are both unmatched and exactly two
+    // numeric columns remain, magnitude separates them: units on a
+    // line are small, amounts are not. Only a clear gap (the larger
+    // median at least ten times the smaller) is trusted; anything
+    // closer stays ambiguous for the mapping step.
+    if (!mapping.quantity && !mapping.unit_price) {
+      const numeric = [...profiles.entries()]
+        .filter(([header, profile]) => !usedHeaders.has(header) && profile.isNumericAmount)
+        .map(([header, profile]) => ({ header, ...profile }))
+        .sort((a, b) => a.median - b.median);
+      if (
+        numeric.length === 2 &&
+        numeric[0].max <= 999 &&
+        numeric[1].median >= numeric[0].median * 10
+      ) {
+        assign('quantity', numeric[0].header);
+        assign('unit_price', numeric[1].header);
+        inferredFields.push('quantity', 'unit_price');
+      }
+    }
+  }
+
   return {
     mapping,
     missingRequired: REQUIRED_FIELDS.filter((field) => !mapping[field]),
     unmappedHeaders: headers.filter((h) => !usedHeaders.has(h)),
+    inferredFields,
   };
 }
 

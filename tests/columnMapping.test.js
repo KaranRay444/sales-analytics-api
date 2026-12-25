@@ -86,6 +86,95 @@ describe('detectColumnMapping', () => {
   });
 });
 
+describe('value-based column inference', () => {
+  const headers = ['Bill No', 'Customer Code', 'Item Code', 'Col4', 'Col5', 'Col6'];
+  const rows = [
+    { 'Bill No': 'B1', 'Customer Code': 'C1', 'Item Code': 'S1', Col4: '03/10/2026', Col5: '2', Col6: '899.50' },
+    { 'Bill No': 'B2', 'Customer Code': 'C2', 'Item Code': 'S2', Col4: '04/10/2026', Col5: '5', Col6: '1,299.00' },
+    { 'Bill No': 'B3', 'Customer Code': 'C1', 'Item Code': 'S1', Col4: '05/10/2026', Col5: '1', Col6: '499.99' },
+  ];
+
+  test('infers date, quantity and price from values when headers mean nothing', () => {
+    const { mapping, missingRequired, inferredFields } =
+      detectColumnMapping(headers, rows);
+    expect(missingRequired).toEqual([]);
+    expect(mapping).toMatchObject({
+      order_date: 'Col4',
+      quantity: 'Col5',
+      unit_price: 'Col6',
+    });
+    expect(inferredFields).toEqual(['order_date', 'quantity', 'unit_price']);
+  });
+
+  test('does not infer when two columns fit the same field', () => {
+    const ambiguous = rows.map((row, index) => ({
+      ...row,
+      Col7: String(index + 3), // a second small-integer column
+    }));
+    const { mapping, missingRequired, inferredFields } =
+      detectColumnMapping([...headers, 'Col7'], ambiguous);
+    expect(mapping.quantity).toBeUndefined();
+    expect(missingRequired).toEqual(['quantity']);
+    expect(inferredFields).not.toContain('quantity');
+    // The unambiguous fields are still inferred.
+    expect(mapping.order_date).toBe('Col4');
+    expect(mapping.unit_price).toBe('Col6');
+  });
+
+  test('never infers identifier fields, however code-like the values look', () => {
+    const codeHeaders = ['Ref', 'Who', 'What', 'When', 'How Many', 'Cost'];
+    const codeRows = [
+      { Ref: 'B1001', Who: 'C2001', What: 'S3001', When: '2026-10-03', 'How Many': '2', Cost: '899.50' },
+      { Ref: 'B1002', Who: 'C2002', What: 'S3002', When: '2026-10-04', 'How Many': '3', Cost: '499.00' },
+    ];
+    const { mapping, missingRequired } = detectColumnMapping(codeHeaders, codeRows);
+    expect(mapping.order_id).toBeUndefined();
+    expect(mapping.customer_id).toBeUndefined();
+    expect(mapping.product_sku).toBeUndefined();
+    expect(missingRequired).toEqual(['order_id', 'customer_id', 'product_sku']);
+    expect(mapping).toMatchObject({
+      order_date: 'When',
+      quantity: 'How Many',
+      unit_price: 'Cost',
+    });
+  });
+
+  test('header matches win and inference stays off without rows', () => {
+    const { mapping, inferredFields } = detectColumnMapping(headers);
+    expect(mapping.order_date).toBeUndefined();
+    expect(inferredFields).toEqual([]);
+
+    const withQty = detectColumnMapping(
+      ['Bill No', 'Customer Code', 'Item Code', 'Qty', 'Col5', 'Col6'],
+      rows.map(({ Col5, ...rest }) => ({ ...rest, Qty: Col5 }))
+    );
+    expect(withQty.mapping.quantity).toBe('Qty');
+    expect(withQty.inferredFields).not.toContain('quantity');
+  });
+
+  test('infers discount percent and status from their value shapes', () => {
+    const extraHeaders = [...headers, 'Col7', 'Col8'];
+    const extraRows = rows.map((row, index) => ({
+      ...row,
+      Col7: ['10%', '0%', '5%'][index],
+      Col8: ['Delivered', 'Cancelled', 'Paid'][index],
+    }));
+    const { mapping, inferredFields } =
+      detectColumnMapping(extraHeaders, extraRows);
+    expect(mapping.discount_percent).toBe('Col7');
+    expect(mapping.status).toBe('Col8');
+    expect(inferredFields).toContain('discount_percent');
+    expect(inferredFields).toContain('status');
+  });
+
+  test('rejects impossible dates instead of treating them as a date column', () => {
+    const badRows = rows.map((row) => ({ ...row, Col4: '31/02/2026' }));
+    const { mapping, missingRequired } = detectColumnMapping(headers, badRows);
+    expect(mapping.order_date).toBeUndefined();
+    expect(missingRequired).toContain('order_date');
+  });
+});
+
 describe('parseUserMapping', () => {
   const headers = ['Ref', 'When', 'Who', 'What', 'How Many', 'Cost', 'Note'];
 
@@ -229,10 +318,47 @@ describe('POST /api/upload with flexible columns', () => {
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('column_mapping_required');
     expect(res.body.headers).toEqual(['Ref', 'When', 'Who', 'What', 'How Many', 'Cost']);
-    expect(res.body.missing_required).toContain('order_id');
-    expect(res.body.suggested_mapping).toEqual({});
+    // Identifier fields are never guessed, but the date, quantity and
+    // price columns are inferred from their values and pre-filled.
+    expect(res.body.missing_required).toEqual([
+      'order_id', 'customer_id', 'product_sku',
+    ]);
+    expect(res.body.suggested_mapping).toEqual({
+      order_date: 'When',
+      quantity: 'How Many',
+      unit_price: 'Cost',
+    });
+    expect(res.body.inferred_fields).toEqual([
+      'order_date', 'quantity', 'unit_price',
+    ]);
     expect(res.body.required_fields).toContain('unit_price');
     expect(pool.connect).not.toHaveBeenCalled();
+  });
+
+  test('imports when only date, quantity and price headers are meaningless', async () => {
+    const client = fakeClient();
+    pool.connect.mockResolvedValue(client);
+
+    const csv = [
+      'Bill No,Customer Code,Item Code,Col4,Col5,Col6',
+      'B1,C1,S1,03/10/2026,2,899.50',
+      'B2,C2,S2,04/10/2026,5,"1,299.00"',
+    ].join('\n');
+
+    const res = await request(app)
+      .post('/api/upload')
+      .attach('file', Buffer.from(csv), 'bills.csv');
+
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ inserted_rows: 2, rejected_rows: 0 });
+    expect(res.body.inferred_fields).toEqual([
+      'order_date', 'quantity', 'unit_price',
+    ]);
+    expect(res.body.column_mapping).toMatchObject({
+      order_date: 'Col4',
+      quantity: 'Col5',
+      unit_price: 'Col6',
+    });
   });
 
   test('imports after the user supplies the mapping from the mapping step', async () => {
