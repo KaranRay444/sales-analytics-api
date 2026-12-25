@@ -12,7 +12,7 @@ const crypto = require('crypto');
 const request = require('supertest');
 const { query, pool } = require('../src/db');
 const app = require('../src/app');
-const { signToken, verifyToken } = require('../src/utils/auth');
+const { signToken, verifyToken, isAuthConfigured } = require('../src/utils/auth');
 const { _resetJwksCache, findOrCreateGoogleUser } = require('../src/utils/googleAuth');
 
 const CLIENT_ID = 'test-client-id.apps.googleusercontent.com';
@@ -243,6 +243,15 @@ describe('Google callback account handling', () => {
     const wrongAud = await googleCallback({ idToken: makeIdToken({ aud: 'someone-else' }) });
     expect(wrongAud.res.headers.location).toBe('/?auth_error=google_failed');
     expect(users).toHaveLength(0);
+  });
+
+  test('sessions are stable across serverless instances once Google is configured', () => {
+    // No JWT_SECRET in the test env: the signing secret is derived from
+    // GOOGLE_CLIENT_SECRET, so tokens verify on any instance.
+    expect(process.env.JWT_SECRET).toBeUndefined();
+    expect(isAuthConfigured()).toBe(true);
+    const token = signToken({ sub: '1', email: 'a@example.in', name: 'A' });
+    expect(verifyToken(token).email).toBe('a@example.in');
   });
 
   test('findOrCreateGoogleUser refuses unverified email directly too', async () => {

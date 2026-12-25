@@ -105,7 +105,11 @@ What needs sign-in vs what is public:
    `GOOGLE_REDIRECT_URI` is optional — when unset it is derived from
    the request origin — but setting it in production is recommended.
    Never commit the secret. Until these are set, the Google button
-   stays hidden and nothing else changes.
+   stays hidden and nothing else changes. Also set `JWT_SECRET` (any
+   long random string) in production so sessions survive restarts;
+   without it, once Google is configured the signing secret is derived
+   from the Google client secret so sign-in still works across
+   serverless instances.
 
 ## How the import works
 
@@ -299,7 +303,7 @@ npm run dev
 npm test
 ```
 
-The suite (138 tests) covers insights/anomaly detection, the sample
+The suite (139 tests) covers insights/anomaly detection, the sample
 generator, auth (hashing, JWT, register/login, Continue with Google
 with mocked token/JWKS endpoints and real RS256 verification, account
 linking, state mismatch, unverified email, unconfigured mode, and

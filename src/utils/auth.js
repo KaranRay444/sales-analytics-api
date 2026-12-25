@@ -7,13 +7,24 @@ const crypto = require('crypto');
 let ephemeralSecret = null;
 function secret() {
   if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
+  // On serverless hosts an ephemeral secret breaks sign-in across
+  // instances (the Google OAuth state cookie and session JWTs must
+  // verify on whichever instance handles the next request). When Google
+  // sign-in is configured, derive a stable secret from the client
+  // secret instead. Setting JWT_SECRET explicitly is still preferred.
+  if (process.env.GOOGLE_CLIENT_SECRET) {
+    return crypto.createHash('sha256')
+      .update(`sales-analytics-jwt:${process.env.GOOGLE_CLIENT_SECRET}`)
+      .digest('hex');
+  }
   if (!ephemeralSecret) {
     ephemeralSecret = crypto.randomBytes(32).toString('hex');
     console.warn('JWT_SECRET is not set; using an ephemeral secret (sessions reset on restart).');
   }
   return ephemeralSecret;
 }
-const isAuthConfigured = () => Boolean(process.env.JWT_SECRET);
+const isAuthConfigured = () =>
+  Boolean(process.env.JWT_SECRET || process.env.GOOGLE_CLIENT_SECRET);
 
 function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
