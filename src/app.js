@@ -11,6 +11,7 @@ const googleRouter = require('./routes/google');
 const insightsRouter = require('./routes/insights');
 const sampleRouter = require('./routes/sample');
 const askRouter = require('./routes/ask');
+const docsRouter = require('./routes/docs');
 const errorHandler = require('./middleware/errorHandler');
 const rateLimit = require('./middleware/rateLimit');
 const { optionalAuth } = require('./middleware/auth');
@@ -74,6 +75,7 @@ app.use('/api/discrepancy', uploadLimiter, discrepancyRouter);
 app.use('/api/datasets', datasetsRouter);
 app.use('/api/sample', uploadLimiter, sampleRouter);
 app.use('/api/ask', rateLimit({ windowMs: 15 * 60 * 1000, max: 60 }), askRouter);
+app.use('/api', docsRouter);
 app.use('/api', insightsRouter);
 app.use('/api', analyticsRouter);
 

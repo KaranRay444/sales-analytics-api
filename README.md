@@ -150,11 +150,15 @@ What needs sign-in vs what is public:
 ## API
 
 All responses are JSON. Report endpoints accept optional `from` and
-`to` query parameters (`YYYY-MM-DD`) to limit the date range.
+`to` query parameters (`YYYY-MM-DD`) to limit the date range. The full
+API is described by an OpenAPI document at `GET /api/openapi.json`,
+rendered as interactive documentation at `GET /api/docs` (Swagger UI).
 
 | Method | Route | Description |
 | --- | --- | --- |
 | `GET` | `/health` | Service and database status |
+| `GET` | `/api/docs` | Interactive API documentation (Swagger UI) |
+| `GET` | `/api/openapi.json` | OpenAPI 3.0 description of the API |
 | `POST` | `/api/upload` | Upload a CSV file — sign-in required (multipart form-data, field name `file`, max 5 MB; optional `mapping` JSON field when column names cannot be auto-detected) |
 | `GET` | `/api/summary` | Total revenue, orders, units sold, average order value |
 | `GET` | `/api/trend` | Revenue and order count grouped by month |
@@ -374,5 +378,4 @@ tests/                 Jest + Supertest suites
 
 ## Roadmap
 
-- OpenAPI description of the API
 - Dashboard screenshot in this README
