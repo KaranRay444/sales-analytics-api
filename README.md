@@ -15,6 +15,10 @@ dashboard for an instant 90-day sample (generic restaurant sales, loaded
 once, idempotent) — no account needed. To upload your own file, sign
 in first (Google or email + password); your imports stay private to you.
 
+![Sales Analytics dashboard with the 90-day sample data loaded: total
+revenue, orders, units and average order value, a daily-revenue chart
+with unusual days marked, and revenue by category](docs/dashboard.png)
+
 ## What's in the dashboard
 
 - **Overview** — revenue/orders/units/AOV, daily-revenue chart with
@@ -369,13 +373,11 @@ src/
     googleAuth.js      Google OAuth (state, PKCE, JWKS verification)
   middleware/
     errorHandler.js    central error responses
-public/                dashboard (HTML, CSS, vanilla JS, Chart.js)
+public/                dashboard (HTML, CSS, vanilla JS, inline SVG charts)
+docs/
+  dashboard.png        README screenshot (sample data loaded)
 db/
   schema.sql           tables, indexes, sales_fact view
   sample_sales.csv     example import file
 tests/                 Jest + Supertest suites
 ```
-
-## Roadmap
-
-- Dashboard screenshot in this README
