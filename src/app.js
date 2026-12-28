@@ -14,12 +14,19 @@ const askRouter = require('./routes/ask');
 const docsRouter = require('./routes/docs');
 const errorHandler = require('./middleware/errorHandler');
 const rateLimit = require('./middleware/rateLimit');
+const requestLogger = require('./middleware/requestLogger');
 const { optionalAuth } = require('./middleware/auth');
 
 const app = express();
 
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
+// First middleware, so even body-parse failures get an id and a log
+// line. REQUEST_LOG=off silences the log lines (ids still assigned);
+// tests stay quiet by default.
+app.use(requestLogger({
+  enabled: process.env.REQUEST_LOG !== 'off' && process.env.NODE_ENV !== 'test',
+}));
 app.use((req, res, next) => {
   res.set({
     'X-Content-Type-Options': 'nosniff',

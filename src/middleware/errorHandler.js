@@ -17,7 +17,11 @@ function errorHandler(err, req, res, next) {
   }
 
   console.error(err);
-  return res.status(500).json({ error: 'Internal server error' });
+  return res.status(500).json({
+    error: 'Internal server error',
+    // Lets the user quote an id that matches the request log line.
+    ...(req.id ? { request_id: req.id } : {}),
+  });
 }
 
 module.exports = errorHandler;

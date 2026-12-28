@@ -158,6 +158,14 @@ All responses are JSON. Report endpoints accept optional `from` and
 API is described by an OpenAPI document at `GET /api/openapi.json`,
 rendered as interactive documentation at `GET /api/docs` (Swagger UI).
 
+Every response carries an `X-Request-Id` header (a client-supplied id
+is honoured when it is well-formed). The server writes one structured
+JSON log line per request — method, path, status, duration, and the
+signed-in user id when present. Query strings and bodies are never
+logged, so OAuth codes and uploaded data stay out of the logs. A 500
+response repeats the id as `request_id` so a report can be matched to
+its log line. Set `REQUEST_LOG=off` to silence the log lines.
+
 | Method | Route | Description |
 | --- | --- | --- |
 | `GET` | `/health` | Service and database status |
@@ -311,7 +319,9 @@ npm run dev
 npm test
 ```
 
-The suite (139 tests) covers insights/anomaly detection, the sample
+The suite (153 tests) covers structured request logging (request ids,
+query-string redaction, health-check skipping, disconnect handling),
+insights/anomaly detection, the sample
 generator, auth (hashing, JWT, register/login, Continue with Google
 with mocked token/JWKS endpoints and real RS256 verification, account
 linking, state mismatch, unverified email, unconfigured mode, and
@@ -373,6 +383,9 @@ src/
     googleAuth.js      Google OAuth (state, PKCE, JWKS verification)
   middleware/
     errorHandler.js    central error responses
+    rateLimit.js       per-IP fixed-window rate limiting
+    requestLogger.js   structured JSON request logs + request ids
+    auth.js            optional/required sign-in checks
 public/                dashboard (HTML, CSS, vanilla JS, inline SVG charts)
 docs/
   dashboard.png        README screenshot (sample data loaded)
